@@ -15,6 +15,9 @@ import android.graphics.Typeface
 
 class AdminActivity : Activity() {
     private val appChecks = mutableMapOf<String, CheckBox>()
+    private val systemAppChecks = mutableMapOf<String, CheckBox>()
+    private val usbDebuggingLock = Any()
+    @Volatile private var dashboardResumed = false
     private lateinit var homepage: EditText
     private lateinit var blocklist: EditText
     private lateinit var allowlist: EditText
@@ -24,6 +27,33 @@ class AdminActivity : Activity() {
     private lateinit var restrictSettings: CheckBox
     private lateinit var pin: EditText
     private lateinit var confirmPin: EditText
+
+    override fun onResume() {
+        super.onResume()
+        if (!PolicyEngine.isDeviceOwner(this)) return
+        synchronized(usbDebuggingLock) {
+            dashboardResumed = true
+            try {
+                PolicyEngine.setUsbDebuggingAllowed(this, true)
+            } catch (e: Exception) {
+                toast("Could not enable USB debugging: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+    }
+
+    override fun onPause() {
+        if (PolicyEngine.isDeviceOwner(this)) {
+            synchronized(usbDebuggingLock) {
+                dashboardResumed = false
+                try {
+                    PolicyEngine.setUsbDebuggingAllowed(this, false)
+                } catch (e: Exception) {
+                    toast("Could not disable USB debugging: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+        }
+        super.onPause()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +74,7 @@ class AdminActivity : Activity() {
         content.addView(text("Device policy", 25f, true))
         content.addView(
             text(
-                "Choose which apps appear in the managed home screen. The kiosk policy permits only this DPC and the selected packages to enter lock-task mode.",
+                "Choose which apps are permitted in lock-task mode. Kvaesitso is required and is pinned as the device HOME launcher.",
                 14f
             )
         )
@@ -69,10 +99,30 @@ class AdminActivity : Activity() {
             val packageName = info.activityInfo.packageName
             val check = CheckBox(this).apply {
                 text = "${info.loadLabel(packageManager)}  ($packageName)"
-                isChecked = config.allowedPackages.contains(packageName)
+                isChecked = packageName == PolicyEngine.KVAESITSO_PACKAGE ||
+                        config.allowedPackages.contains(packageName)
+                isEnabled = packageName != PolicyEngine.KVAESITSO_PACKAGE
                 textSize = 14f
             }
             appChecks[packageName] = check
+            content.addView(check)
+        }
+
+        content.addView(section("System apps"))
+        content.addView(
+            text(
+                "Uncheck a system app to disable it for this device user. Kvaesitso and this admin app are protected.",
+                13f
+            )
+        )
+        InstalledApps.systemApps(this, config.hiddenSystemPackages).forEach { info ->
+            val packageName = info.packageName
+            val check = CheckBox(this).apply {
+                text = "${info.loadLabel(packageManager)}  ($packageName)"
+                isChecked = packageName !in config.hiddenSystemPackages
+                textSize = 14f
+            }
+            systemAppChecks[packageName] = check
             content.addView(check)
         }
 
@@ -119,7 +169,7 @@ class AdminActivity : Activity() {
         content.addView(restrictSettings)
         content.addView(
             text(
-                "The settings restriction preset blocks factory reset, safe boot, adding/removing users, USB file transfer, debugging, sideloading, app uninstall and app controls, Bluetooth/location configuration, account changes, credentials and VPN configuration; date/time is restricted on Android 9+. Wi-Fi configuration is not restricted by this preset, and Play Store app installs remain possible for staging. To use either during staging, the admin must temporarily allow the relevant system app (for example Settings or Play Store) in the app list. Only allowlisted packages can be launched in kiosk mode.",
+                "The settings restriction preset blocks factory reset, safe boot, adding/removing users, USB file transfer, sideloading, app uninstall and app controls, Bluetooth/location configuration, account changes, credentials and VPN configuration; date/time is restricted on Android 9+. USB debugging is allowed only while this dashboard is open. Wi-Fi configuration is not restricted by this preset, and Play Store app installs remain possible for staging. To use either during staging, the admin must temporarily allow the relevant system app (for example Settings or Play Store) in the app list. Only allowlisted packages can be launched in lock-task mode.",
                 12f
             )
         )
@@ -174,6 +224,7 @@ class AdminActivity : Activity() {
 
         val config = PolicyConfig(
             allowedPackages = appChecks.filterValues { it.isChecked }.keys.toSet(),
+            hiddenSystemPackages = systemAppChecks.filterValues { !it.isChecked }.keys.toSet(),
             chromeHomepage = homepage.text.toString().trim(),
             chromeBlocklist = parseLines(blocklist.text.toString()),
             chromeAllowlist = parseLines(allowlist.text.toString()),
@@ -183,22 +234,33 @@ class AdminActivity : Activity() {
             restrictSystemSettings = restrictSettings.isChecked
         )
 
+        val previousHiddenSystemPackages = ConfigStore.load(this).hiddenSystemPackages
         ConfigStore.save(this, config)
         if (newPin.isNotBlank()) PinStore.setPin(this, newPin)
         Toast.makeText(this, "Applying policies…", Toast.LENGTH_SHORT).show()
         Thread {
-            val error = try {
-                PolicyEngine.apply(this, config)
-                null
+            var error: Exception? = null
+            try {
+                PolicyEngine.apply(this, config, previousHiddenSystemPackages)
             } catch (e: Exception) {
-                e
+                error = e
             }
+            synchronized(usbDebuggingLock) {
+                if (dashboardResumed) {
+                    try {
+                        PolicyEngine.setUsbDebuggingAllowed(this, true)
+                    } catch (e: Exception) {
+                        if (error == null) error = e else error?.addSuppressed(e)
+                    }
+                }
+            }
+            val resultError = error
             runOnUiThread {
-                if (error == null) {
+                if (resultError == null) {
                     toast("Policies applied.")
                     finish()
                 } else {
-                    toast("Could not apply policies: ${error.message ?: error.javaClass.simpleName}")
+                    toast("Could not apply policies: ${resultError.message ?: resultError.javaClass.simpleName}")
                 }
             }
         }.start()

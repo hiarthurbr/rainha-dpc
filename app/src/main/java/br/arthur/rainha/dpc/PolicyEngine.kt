@@ -13,13 +13,14 @@ import org.json.JSONArray
 
 object PolicyEngine {
     const val CHROME_PACKAGE = "com.android.chrome"
+    const val KVAESITSO_PACKAGE = "de.mm20.launcher2"
+    private const val ORGANIZATION_NAME = "Rainha das Sete"
 
     private val settingsRestrictions = listOf(
         UserManager.DISALLOW_FACTORY_RESET,
         UserManager.DISALLOW_SAFE_BOOT,
         UserManager.DISALLOW_ADD_USER,
         UserManager.DISALLOW_REMOVE_USER,
-        UserManager.DISALLOW_DEBUGGING_FEATURES,
         UserManager.DISALLOW_USB_FILE_TRANSFER,
         UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
         UserManager.DISALLOW_UNINSTALL_APPS,
@@ -36,16 +37,31 @@ object PolicyEngine {
         return dpm.isDeviceOwnerApp(context.packageName)
     }
 
-    fun apply(context: Context, config: PolicyConfig) {
+    fun apply(
+        context: Context,
+        config: PolicyConfig,
+        previouslyHiddenSystemPackages: Set<String> = config.hiddenSystemPackages
+    ) {
         val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         check(dpm.isDeviceOwnerApp(context.packageName)) {
             "This app must be provisioned as the device owner on a fully managed device."
         }
         val admin = ComponentName(context, AdminReceiver::class.java)
 
-        // The DPC's own package must be permitted so its HOME activity can host the kiosk.
-        val lockTaskPackages = (config.allowedPackages + context.packageName).distinct().toTypedArray()
+        ensureKvaesitsoInstalled(context, dpm, admin)
+        applySystemAppVisibility(
+            dpm,
+            admin,
+            previouslyHiddenSystemPackages,
+            config.hiddenSystemPackages,
+            setOf(context.packageName, KVAESITSO_PACKAGE)
+        )
+
+        // The DPC remains available for administration; Kvaesitso is required as the HOME app.
+        val lockTaskPackages =
+            (config.allowedPackages + KVAESITSO_PACKAGE + context.packageName).distinct().toTypedArray()
         dpm.setLockTaskPackages(admin, lockTaskPackages)
+        dpm.setOrganizationName(admin, ORGANIZATION_NAME)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val features = if (config.kioskMode) {
@@ -79,9 +95,66 @@ object PolicyEngine {
                 dpm.clearUserRestriction(admin, restriction)
             }
         }
+        dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
 
         applyChromeRestrictions(context, dpm, admin, config)
         pinHomeLauncher(dpm, admin, context)
+    }
+
+    fun setUsbDebuggingAllowed(context: Context, allowed: Boolean) {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        check(dpm.isDeviceOwnerApp(context.packageName)) {
+            "This app must be provisioned as the device owner to manage USB debugging."
+        }
+        val admin = ComponentName(context, AdminReceiver::class.java)
+        if (allowed) {
+            dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+        } else {
+            dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+        }
+    }
+
+    private fun ensureKvaesitsoInstalled(
+        context: Context,
+        dpm: DevicePolicyManager,
+        admin: ComponentName
+    ) {
+        val packageManager = context.packageManager
+        val installed = try {
+            packageManager.getApplicationInfo(KVAESITSO_PACKAGE, PackageManager.MATCH_DISABLED_COMPONENTS)
+            true
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
+        if (!installed) {
+            check(dpm.installExistingPackage(admin, KVAESITSO_PACKAGE)) {
+                "Kvaesitso is not installed. Install it for the managed user before applying policies."
+            }
+        }
+        if (dpm.isApplicationHidden(admin, KVAESITSO_PACKAGE)) {
+            dpm.setApplicationHidden(admin, KVAESITSO_PACKAGE, false)
+        }
+        check(!dpm.isApplicationHidden(admin, KVAESITSO_PACKAGE)) {
+            "Could not enable Kvaesitso."
+        }
+    }
+
+    private fun applySystemAppVisibility(
+        dpm: DevicePolicyManager,
+        admin: ComponentName,
+        previouslyHiddenPackages: Set<String>,
+        hiddenPackages: Set<String>,
+        protectedPackages: Set<String>
+    ) {
+        (previouslyHiddenPackages + hiddenPackages).filterNot { it in protectedPackages }.forEach { packageName ->
+            val hidden = packageName in hiddenPackages
+            if (dpm.isApplicationHidden(admin, packageName) != hidden) {
+                dpm.setApplicationHidden(admin, packageName, hidden)
+            }
+            check(dpm.isApplicationHidden(admin, packageName) == hidden) {
+                "Could not ${if (hidden) "disable" else "enable"} system app $packageName."
+            }
+        }
     }
 
     private fun applyChromeRestrictions(
@@ -124,10 +197,21 @@ object PolicyEngine {
             addCategory(Intent.CATEGORY_HOME)
             addCategory(Intent.CATEGORY_DEFAULT)
         }
+        val homeIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .addCategory(Intent.CATEGORY_DEFAULT)
+            .setPackage(KVAESITSO_PACKAGE)
+        val homeActivity = context.packageManager.queryIntentActivities(
+            homeIntent,
+            PackageManager.MATCH_DEFAULT_ONLY
+        ).firstOrNull()?.activityInfo
+        check(homeActivity != null) {
+            "Kvaesitso has no HOME activity. Install a HOME-enabled Kvaesitso build before applying policies."
+        }
         dpm.addPersistentPreferredActivity(
             admin,
             filter,
-            ComponentName(context, KioskActivity::class.java)
+            ComponentName(homeActivity.packageName, homeActivity.name)
         )
     }
 }

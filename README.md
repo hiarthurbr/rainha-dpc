@@ -9,9 +9,11 @@ This is an initial, on-device-managed implementation. It is not a production EMM
 - **QR provisioning hooks** for the Android Enterprise DPC setup flow:
   - Android 7–9 legacy managed-device action handler.
   - Android 10+ `ACTION_GET_PROVISIONING_MODE` and `ACTION_ADMIN_POLICY_COMPLIANCE` handlers.
-- **Dedicated-device launcher** that shows only selected installed launcher apps.
+- **Kvaesitso as the persistent HOME launcher**, with the DPC retained in the lock-task allowlist for administration.
 - **Lock-task allowlist** containing the DPC plus selected apps. In kiosk mode, Android restricts the foreground task to those packages.
-- **Settings restrictions** for factory reset from Settings, safe boot, user creation/removal, debugging, USB file transfer, sideloading, app uninstallation/app controls, Bluetooth/location configuration, account changes, date/time, credentials and VPN configuration. Wi-Fi configuration is not restricted by this preset, and Play Store app installs remain possible for staging. To use either during staging, the admin must temporarily allow the relevant system app (for example Settings or Play Store) in the app list. Only allowlisted packages can be launched in kiosk mode.
+- **Admin controls for installed apps**, including enable/disable switches for system apps. Disabling uses Android's device-owner app-hiding API.
+- **Settings restrictions** for factory reset from Settings, safe boot, user creation/removal, USB file transfer, sideloading, app uninstallation/app controls, Bluetooth/location configuration, account changes, date/time, credentials and VPN configuration. The USB-debugging restriction is lifted only while the admin dashboard is foregrounded and is restored when it closes or loses focus; Android's Developer options and USB-debugging switches still need to be enabled on the device. Wi-Fi configuration is not restricted by this preset, and Play Store app installs remain possible for staging. To use either during staging, the admin must temporarily allow the relevant system app (for example Settings or Play Store) in the app list. Only allowlisted packages can be launched in lock-task mode.
+- **Organization name** set to `Rainha das Sete`.
 - **Chrome managed configuration** using `DevicePolicyManager.setApplicationRestrictions()` for homepage, URL block/allow lists and Incognito mode.
 - **Local admin panel** protected by an administrator PIN. The PIN is stored as a salted PBKDF2-HMAC-SHA1 hash.
 - **Boot receiver** that reapplies the saved policies after a reboot.
@@ -21,7 +23,7 @@ This is an initial, on-device-managed implementation. It is not a production EMM
 
 1. **Device owner is required.** This is not intended for an ordinary personal device or a normal Play Store install. It must be enrolled as a fully managed device, normally during initial setup / after a factory reset.
 2. **Test with a spare device.** An incorrect device-owner policy can make a device difficult to operate. Keep a recovery and reprovisioning plan before deploying to users.
-3. **Installed apps only.** The starter lets an admin allowlist apps already installed on the device. It does not yet distribute apps or silently install them from Managed Google Play. In Android 9+, the lock-task configuration leaves the power menu available for recovery while suppressing Home, Recents, notifications and keyguard during kiosk mode.
+3. **App installation requirements.** Kvaesitso (`de.mm20.launcher2`) must be installed for the managed user and include a HOME activity before policy compliance runs. The DPC attempts to restore an already-present package, but cannot download or distribute apps. Preload apps in the device image or arrange their installation before policy application through your external Managed Google Play setup. Admin app allowlisting applies to apps already installed. In Android 9+, the lock-task configuration leaves the power menu available for recovery while suppressing Home, Recents, notifications and keyguard during kiosk mode.
 4. **No cloud console yet.** The first version stores policy locally and provides an on-device admin screen. `PolicyConfig` is deliberately transport-neutral, so a future HTTPS policy API can feed the same model. The recommended cloud design is described below.
 5. **Chrome policy coverage varies.** Only policies supported by the installed Chrome for Android version will be enforced. The code uses Chrome's Android restriction names (`HomepageLocation`, `URLBlocklist`, `URLAllowlist`, `IncognitoModeAvailability`).
 6. **System/OEM differences exist.** Android manufacturers can add settings and privileged system apps outside this starter's restriction preset. Lock-task mode is the main app allowlist enforcement; this project does not attempt to hide every system package.
@@ -81,11 +83,11 @@ python qr-tools/generate_qr.py \
 
 ### Enroll a device
 
-1. Factory reset a test device.
-2. At the Android welcome screen, tap the same spot six times to open QR provisioning (the exact prompt can vary by manufacturer / Setup Wizard version).
-3. Connect to Wi-Fi if prompted and scan `lockdown-device-qr.png`.
-4. Complete the fully managed device setup.
-5. The DPC becomes the device owner and opens the managed home screen. On first run, open Admin, select the already-installed apps, configure Chrome, and set the admin PIN.
+1. Ensure Kvaesitso is installed for the managed user before the DPC compliance activity applies policy. This starter can only restore an app already present on the device; it does not install apps from Managed Google Play.
+2. Factory reset a test device.
+3. At the Android welcome screen, tap the same spot six times to open QR provisioning (the exact prompt can vary by manufacturer / Setup Wizard version).
+4. Connect to Wi-Fi if prompted and scan `lockdown-device-qr.png`.
+5. Complete the fully managed device setup. Kvaesitso becomes the persistent HOME launcher. Open the DPC app from Kvaesitso to reach Admin, select installed apps, configure Chrome, and set the admin PIN.
 
 QR provisioning is supported for fully managed / dedicated devices on Android 7.0+. The DPC's integrated provisioning-mode and compliance activities cover the modern Android 10+ flow.
 
