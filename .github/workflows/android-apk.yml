@@ -55,7 +55,7 @@ jobs:
         working-directory: ${{ steps.project.outputs.project_dir }}
         env:
           # Public values, so repository variables rather than secrets. Without the public key the APK
-          # refuses remote policies (local-only use still works). See server/README.md.
+          # refuses remote policies (local-only use still works). See web/README.md.
           DPC_POLICY_PUBLIC_KEY: ${{ vars.DPC_POLICY_PUBLIC_KEY }}
           DPC_SERVER_URL: ${{ vars.DPC_SERVER_URL }}
         run: gradle --no-daemon :app:assembleRelease

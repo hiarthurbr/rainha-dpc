@@ -5,10 +5,9 @@ Solução de gestão para dispositivos Android **totalmente gerenciados** (compa
 | Parte | Pasta | O que faz |
 |---|---|---|
 | **DPC (app Android)** | `app/` | Device Policy Controller. Roda como *device owner*, bloqueia os apps não permitidos, impede reset/reativação do aparelho e protege as configurações locais com senha. |
-| **Servidor de gestão** | `server/` | API HTTPS que faz o enrollment, recebe o check-in dos aparelhos, assina e distribui as políticas e enfileira comandos. |
-| **Painel web** | `server/public/` | Dashboard com visão geral da frota, enrollment (QR), política global, **perfis de política**, override por aparelho, instalação/desinstalação de apps, comandos remotos e auditoria. Servido pelo próprio servidor. |
+| **Painel e API de gestão** | `web/` | Aplicação **Next.js** pensada para a **Vercel**, com o tema da Rainha das Sete. A API (`/api/v1/*`) faz o enrollment, recebe o check-in dos aparelhos, assina e distribui as políticas e enfileira comandos; o painel traz visão geral da frota, enrollment (QR), política global, **perfis de política**, override por aparelho, catálogo de APKs, comandos remotos e auditoria. Dados em Postgres, APKs no Vercel Blob. |
 
-O APK é gerado pela CI do GitHub (`.github/workflows/android-apk.yml`); os testes do servidor rodam em `.github/workflows/server-tests.yml`.
+O APK é gerado pela CI do GitHub (`.github/workflows/android-apk.yml`); os testes do painel e do contrato com o app rodam em `.github/workflows/web-tests.yml`. Passo a passo da publicação: [`web/README.md`](web/README.md).
 
 ## O que o DPC garante
 
@@ -17,7 +16,7 @@ O APK é gerado pela CI do GitHub (`.github/workflows/android-apk.yml`); os test
 **Reset, reativação e formatação.** Com *configurações críticas* ligadas, o DPC aplica estas restrições:
 - reset de fábrica, reset de rede e modo de segurança (*safe boot*);
 - criação/remoção de usuários e mudança de data/hora;
-- desbloqueio do bootloader (`DISALLOW_OEM_UNLOCK`) e DNS privado;
+- DNS privado;
 - contas, credenciais, VPN, Bluetooth e localização;
 - instalação de fontes desconhecidas e desinstalação de apps;
 - o próprio DPC e o launcher não podem ser desinstalados (`setUninstallBlocked`).
@@ -34,7 +33,7 @@ A depuração USB fica restrita e só é liberada enquanto a tela de administra�
 - inscrever aparelhos por QR code (token de uso único e validade configurável);
 - editar a política global, criar **perfis** (políticas com nome, como "Caixa" ou "Estoque") e atribuí-los a aparelhos ou ao QR de enrollment;
 - criar **overrides por aparelho** (JSON parcial sobre o perfil ou a política global, `null` volta ao valor da base);
-- enviar APKs ao catálogo e **instalar/desinstalar** apps remotamente (instalação silenciosa, o aparelho é device owner);
+- registrar APKs no catálogo (envio direto ao Vercel Blob ou URL https) e **instalar/desinstalar** apps remotamente (instalação silenciosa, o aparelho é device owner);
 - bloquear a tela, reiniciar, sincronizar agora e redefinir a senha local;
 - definir se a tela local do aparelho pode alterar a política (`allowLocalChanges`);
 - ver status, apps instalados, histórico de comandos e auditoria.
@@ -50,8 +49,8 @@ Um aparelho sem conexão continua com a última política válida (*last known g
 
 ## Fluxo de provisionamento
 
-1. **Servidor.** Configure `PUBLIC_URL` e crie o admin (`server/README.md`).
-2. **Release.** No painel, em *Enrollment → Release do DPC*, informe a URL HTTPS do APK assinado e o checksum do certificado de assinatura (a CI imprime esse valor no resumo do job).
+1. **Painel.** Publique `web/` na Vercel e crie o primeiro administrador (`web/README.md`). O endereço público do painel é o que o aparelho usa para falar com o servidor.
+2. **Release.** No painel, em *Enrollment → Release do DPC*, informe a URL HTTPS do APK assinado e o checksum do certificado de assinatura (a CI imprime esse valor no resumo do job). Também dá para fixar esses valores nas variáveis `DPC_APK_URL` e `DPC_APK_CHECKSUM` do projeto na Vercel.
 3. **QR.** Em *Enrollment*, gere um QR. Ele contém o APK, o checksum do certificado, a URL do servidor e o token de uso único.
 4. **Aparelho.** Restaure de fábrica, toque na tela de boas-vindas (ou use o atalho do fabricante) e escaneie o QR. O aparelho baixa o DPC, vira *device owner*, inscreve-se no servidor e recebe a política.
 5. **Senha.** Ao abrir o painel local pela primeira vez, defina a senha de administrador.
@@ -66,8 +65,8 @@ O workflow `Build Android APK` compila, assina e publica uma release do GitHub a
 
 | Tipo | Nome | Valor |
 |---|---|---|
-| Variável | `DPC_POLICY_PUBLIC_KEY` | Chave pública gerada por `npm run gen-keys` (não é segredo) |
-| Variável | `DPC_SERVER_URL` | URL HTTPS padrão do servidor (opcional; o QR também informa) |
+| Variável | `DPC_POLICY_PUBLIC_KEY` | Chave pública gerada por `npm run gen-keys` em `web/` (não é segredo) |
+| Variável | `DPC_SERVER_URL` | URL HTTPS padrão do painel na Vercel (opcional; o QR também informa) |
 | Segredo | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Keystore de release (mantenha-a sempre a mesma: atualizações exigem a mesma assinatura) |
 
 ### Local
@@ -82,11 +81,13 @@ gradle :app:assembleRelease \
 
 Sem `dpc.policyPublicKey`, o APK funciona apenas no modo local e recusa qualquer política remota.
 
-### Testes do servidor
+### Testes do painel e da integração com o app
 
 ```bash
-cd server && npm ci && npm test
+cd web && npm ci && npm run typecheck && npm test && npm run build
 ```
+
+`npm test` roda os testes da API contra um Postgres em memória (PGlite) e o **teste de contrato com o app Android**: ele lê os fontes Kotlin (`DeviceAgent`, `PolicyConfig`, `CommandExecutor`, `ProvisioningActivity`), confere cada campo JSON que o app envia e lê contra as respostas reais das rotas, e verifica a assinatura das políticas com o mesmo algoritmo do `PolicySignature.kt` (via JDK; o teste é pulado se não houver `java`).
 
 ## Modo local (sem servidor)
 
@@ -116,11 +117,12 @@ app/src/main/java/br/arthur/rainha/dpc/
   AdminActivity.kt         administração local
   ProvisioningActivity.kt  QR / Setup Wizard
   LocalState.kt            estado de enrollment, revisão aplicada e resultados pendentes
-server/
-  src/                     API, política, assinatura, SQLite, CLI
-  public/                  painel web (JavaScript puro, sem build)
-  test/                    testes de unidade e ponta a ponta
-  Dockerfile
+web/                       Next.js (App Router) para a Vercel
+  app/api/                 rotas: painel (/api/*) e aparelhos (/api/v1/*)
+  app/(admin)/, app/login/ páginas do painel (tema Rainha das Sete)
+  lib/                     política, assinatura, Postgres, autenticação
+  scripts/                 gen-keys (par de chaves) e create-admin
+  test/                    testes da API e contrato com o app
 qr-tools/generate_qr.py    QR de provisionamento offline
 ```
 

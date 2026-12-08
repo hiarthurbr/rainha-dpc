@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The policy this device enforces. The same shape is produced by the management server (see server/src/policy.js),
+ * The policy this device enforces. The same shape is produced by the management server (see web/lib/policy.ts),
  * so a policy received from the server and a policy edited on the device are interchangeable.
  */
 data class PolicyConfig(

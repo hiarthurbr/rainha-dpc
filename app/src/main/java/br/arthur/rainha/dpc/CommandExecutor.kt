@@ -61,7 +61,7 @@ object CommandExecutor {
         val apk = File(context.cacheDir, "install-$commandId.apk")
         return try {
             client.downloadVerified(
-                path = payload.getString("url"),
+                location = payload.getString("url"),
                 target = apk,
                 expectedSha256 = payload.getString("sha256"),
                 expectedSize = payload.getLong("size")

@@ -19,9 +19,6 @@ import org.json.JSONArray
 object PolicyEngine {
     const val CHROME_PACKAGE = "com.android.chrome"
     const val KVAESITSO_PACKAGE = "de.mm20.launcher2"
-
-    /** `UserManager.DISALLOW_OEM_UNLOCK` is a hidden API constant; the restriction key itself is stable. */
-    private const val DISALLOW_OEM_UNLOCK = "no_oem_unlock"
     private const val ORGANIZATION_NAME = "Rainha das Sete"
 
     /**
@@ -192,7 +189,6 @@ object PolicyEngine {
             add(UserManager.DISALLOW_MODIFY_ACCOUNTS)
             add(UserManager.DISALLOW_CONFIG_CREDENTIALS)
             add(UserManager.DISALLOW_CONFIG_VPN)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) add(DISALLOW_OEM_UNLOCK)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) add(UserManager.DISALLOW_NETWORK_RESET)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 add(UserManager.DISALLOW_CONFIG_DATE_TIME)
