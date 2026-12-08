@@ -22,7 +22,25 @@ function createPgDb(): Db {
   // Em funções serverless cada instância precisa de poucas conexões; o Neon/pgbouncer cuida do resto.
   const pool = globals.__dpcPool ?? new Pool({ connectionString: url, max: 3, idleTimeoutMillis: 20_000, connectionTimeoutMillis: 10_000 });
   globals.__dpcPool = pool;
-  return {
+
+  /**
+   * Se uma tabela não existe (42P01) apesar de o esquema já ter sido aplicado nesta instância (banco recriado,
+   * DATABASE_URL trocada), aplica o esquema de novo e repete a operação uma vez.
+   */
+  async function withSchemaRepair<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if ((error as { code?: string })?.code !== '42P01') throw error;
+      console.warn('Tabela ausente no banco; aplicando o esquema de novo e repetindo a operação.');
+      const { applySchema } = await import('@/lib/schema');
+      globals.__dpcSchema = undefined;
+      await applySchema(rawDb);
+      return operation();
+    }
+  }
+
+  const rawDb: Db = {
     async query(text, params) {
       const result = await pool.query(text, params as any[]);
       return { rows: result.rows, rowCount: result.rowCount ?? 0 };
@@ -47,6 +65,10 @@ function createPgDb(): Db {
         client.release();
       }
     }
+  };
+  return {
+    query: (text, params) => withSchemaRepair(() => rawDb.query(text, params)),
+    transaction: (fn) => withSchemaRepair(() => rawDb.transaction(fn))
   };
 }
 
