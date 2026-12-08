@@ -1,167 +1,145 @@
-# Lockdown DPC (starter)
+# Rainha DPC
 
-A small Android Device Policy Controller (DPC) starter for **company-owned, fully managed devices**. It uses Android's native `DevicePolicyManager` APIs and follows the device-owner / dedicated-device pattern used by Android Enterprise and demonstrated in Google's TestDPC project.
+Solução de gestão para dispositivos Android **totalmente gerenciados** (company-owned), em três partes:
 
-This is an initial, on-device-managed implementation. It is not a production EMM and does not include a cloud service yet.
+| Parte | Pasta | O que faz |
+|---|---|---|
+| **DPC (app Android)** | `app/` | Device Policy Controller. Roda como *device owner*, bloqueia os apps não permitidos, impede reset/reativação do aparelho e protege as configurações locais com senha. |
+| **Painel e API de gestão** | `web/` | Aplicação **Next.js** pensada para a **Vercel**, com o tema da Rainha das Sete. A API (`/api/v1/*`) faz o enrollment, recebe o check-in dos aparelhos, assina e distribui as políticas e enfileira comandos; o painel traz visão geral da frota, enrollment (QR), política global, **perfis de política**, override por aparelho, catálogo de APKs, comandos remotos e auditoria. Dados em Postgres, APKs no Vercel Blob. |
 
-## What is included
+O APK é gerado pela CI do GitHub (`.github/workflows/android-apk.yml`); os testes do painel e do contrato com o app rodam em `.github/workflows/web-tests.yml`. Passo a passo da publicação: [`web/README.md`](web/README.md).
 
-- **QR provisioning hooks** for the Android Enterprise DPC setup flow:
-  - Android 7–9 legacy managed-device action handler.
-  - Android 10+ `ACTION_GET_PROVISIONING_MODE` and `ACTION_ADMIN_POLICY_COMPLIANCE` handlers.
-- **Kvaesitso as the persistent HOME launcher**, with the DPC retained in the lock-task allowlist for administration.
-- **Lock-task allowlist** containing the DPC plus selected apps. In kiosk mode, Android restricts the foreground task to those packages.
-- **Admin controls for installed apps**, including enable/disable switches for system apps. Disabling uses Android's device-owner app-hiding API.
-- **Settings restrictions** for factory reset from Settings, safe boot, user creation/removal, USB file transfer, sideloading, app uninstallation/app controls, Bluetooth/location configuration, account changes, date/time, credentials and VPN configuration. The USB-debugging restriction is lifted only while the admin dashboard is foregrounded and is restored when it closes or loses focus; Android's Developer options and USB-debugging switches still need to be enabled on the device. Wi-Fi configuration is not restricted by this preset, and Play Store app installs remain possible for staging. To use either during staging, the admin must temporarily allow the relevant system app (for example Settings or Play Store) in the app list. Only allowlisted packages can be launched in lock-task mode.
-- **Organization name** set to `Rainha das Sete`.
-- **Chrome managed configuration** using `DevicePolicyManager.setApplicationRestrictions()` for homepage, URL block/allow lists and Incognito mode.
-- **Local admin panel** protected by an administrator PIN. The PIN is stored as a salted PBKDF2-HMAC-SHA1 hash.
-- **Boot receiver** that reapplies the saved policies after a reboot.
-- **QR generator utility** that reads the signing-certificate checksum from a signed APK using `apksigner` and creates the provisioning QR code.
+## O que o DPC garante
 
-## Important scope and limitations
+**Apps.** Com *bloqueio de apps não listados* ligado (padrão), todo app que o administrador não marcou é ocultado do aparelho: ele some do launcher e não pode ser aberto. Só ficam de fora da lista o próprio DPC, o launcher de tela inicial (`de.mm20.launcher2`) e um pequeno conjunto de pacotes que nunca são ocultados para não quebrar o aparelho: telefonia, emergência (discagem de emergência), UI do sistema e Google Play Services. O modo quiosque (*lock task*) deixa o aparelho em primeiro plano restrito aos apps liberados. Apps instalados depois são ocultados na próxima sincronização.
 
-1. **Device owner is required.** This is not intended for an ordinary personal device or a normal Play Store install. It must be enrolled as a fully managed device, normally during initial setup / after a factory reset.
-2. **Test with a spare device.** An incorrect device-owner policy can make a device difficult to operate. Keep a recovery and reprovisioning plan before deploying to users.
-3. **App installation requirements.** Kvaesitso (`de.mm20.launcher2`) must be installed for the managed user and include a HOME activity before policy compliance runs. The DPC attempts to restore an already-present package, but cannot download or distribute apps. Preload apps in the device image or arrange their installation before policy application through your external Managed Google Play setup. Admin app allowlisting applies to apps already installed. In Android 9+, the lock-task configuration leaves the power menu available for recovery while suppressing Home, Recents, notifications and keyguard during kiosk mode.
-4. **No cloud console yet.** The first version stores policy locally and provides an on-device admin screen. `PolicyConfig` is deliberately transport-neutral, so a future HTTPS policy API can feed the same model. The recommended cloud design is described below.
-5. **Chrome policy coverage varies.** Only policies supported by the installed Chrome for Android version will be enforced. The code uses Chrome's Android restriction names (`HomepageLocation`, `URLBlocklist`, `URLAllowlist`, `IncognitoModeAvailability`).
-6. **System/OEM differences exist.** Android manufacturers can add settings and privileged system apps outside this starter's restriction preset. Lock-task mode is the main app allowlist enforcement; this project does not attempt to hide every system package.
-7. **Physical recovery is not defeated.** `DISALLOW_FACTORY_RESET` blocks factory reset from Settings, but cannot guarantee protection against recovery/bootloader reflashing or OEM service procedures. For fleet deployments, combine device-owner management with OEM zero-touch enrollment / firmware controls where available.
-8. **Admin PIN recovery is manual.** There is no remote reset or PIN throttle in this starter. Add an authenticated recovery workflow and attempt throttling before real deployment.
-9. **Custom DPC approval / Play EMM API.** This project uses local Android framework APIs. Managed Google Play app distribution, managed Google Play accounts, Play EMM API capabilities and broad commercial EMM deployment are separate integrations and may require Android Enterprise approval. Current Android guidance notes that new custom DPC registrations for the Google Play EMM API are no longer being accepted by default.
+**Reset, reativação e formatação.** Com *configurações críticas* ligadas, o DPC aplica estas restrições:
+- reset de fábrica, reset de rede e modo de segurança (*safe boot*);
+- criação/remoção de usuários e mudança de data/hora;
+- DNS privado;
+- contas, credenciais, VPN, Bluetooth e localização;
+- instalação de fontes desconhecidas e desinstalação de apps;
+- o próprio DPC e o launcher não podem ser desinstalados (`setUninstallBlocked`).
+
+A depuração USB fica restrita e só é liberada enquanto a tela de administração local está aberta.
+
+**Senha de administrador (local).** A tela de administração do aparelho só abre com a senha local:
+- mínimo de 8 caracteres, com letras e números; **símbolos são recomendados** (a senha com símbolo recebe aviso de força menor quando não tem nenhum);
+- armazenada como hash PBKDF2 com sal (SHA-256; SHA-1 apenas em Android 7);
+- após 5 tentativas erradas, há atraso exponencial (30 s até 15 min);
+- o servidor pode **remover** a senha local por comando (`reset_local_password`) para recuperação; quem estiver fisicamente com o aparelho define outra.
+
+**Gestão remota.** Pelo painel é possível:
+- inscrever aparelhos por QR code (token de uso único e validade configurável);
+- editar a política global, criar **perfis** (políticas com nome, como "Caixa" ou "Estoque") e atribuí-los a aparelhos ou ao QR de enrollment;
+- criar **overrides por aparelho** (JSON parcial sobre o perfil ou a política global, `null` volta ao valor da base);
+- registrar APKs no catálogo (envio direto ao Vercel Blob ou URL https) e **instalar/desinstalar** apps remotamente (instalação silenciosa, o aparelho é device owner);
+- bloquear a tela, reiniciar, sincronizar agora e redefinir a senha local;
+- definir se a tela local do aparelho pode alterar a política (`allowLocalChanges`);
+- ver status, apps instalados, histórico de comandos e auditoria.
+
+## Como uma política chega ao aparelho
+
+1. O administrador salva a política global, um perfil ou um override. O servidor valida tudo, calcula a **política efetiva** de cada aparelho (perfil ou global, mais o override) e um *revision* (hash do conteúdo).
+2. A política é serializada em JSON canônico e **assinada com ECDSA P-256**. O aparelho recebe o texto exato assinado.
+3. No check-in (a cada `checkinIntervalMinutes`, mínimo 15), o DPC verifica a assinatura com a **chave pública embutida no APK**. Assinatura inválida = a política é descartada e a anterior continua valendo.
+4. Só depois de verificada a política é gravada e aplicada. O aparelho informa a revisão aplicada; o painel mostra se a política está em dia.
+
+Um aparelho sem conexão continua com a última política válida (*last known good*).
+
+## Fluxo de provisionamento
+
+1. **Painel.** Publique `web/` na Vercel e crie o primeiro administrador (`web/README.md`). O endereço público do painel é o que o aparelho usa para falar com o servidor.
+2. **Release.** No painel, em *Enrollment → Release do DPC*, informe a URL HTTPS do APK assinado e o checksum do certificado de assinatura (a CI imprime esse valor no resumo do job). Também dá para fixar esses valores nas variáveis `DPC_APK_URL` e `DPC_APK_CHECKSUM` do projeto na Vercel.
+3. **QR.** Em *Enrollment*, gere um QR. Ele contém o APK, o checksum do certificado, a URL do servidor e o token de uso único.
+4. **Aparelho.** Restaure de fábrica, toque na tela de boas-vindas (ou use o atalho do fabricante) e escaneie o QR. O aparelho baixa o DPC, vira *device owner*, inscreve-se no servidor e recebe a política.
+5. **Senha.** Ao abrir o painel local pela primeira vez, defina a senha de administrador.
+
+> Um aparelho provisionado mas ainda sem política do servidor **não bloqueia apps** até a primeira sincronização, para continuar utilizável sem rede; as restrições de sistema já valem.
 
 ## Build
 
-Open this folder in Android Studio (recent version with Android Gradle Plugin 8.7.3 support) and sync the project. It targets `compileSdk 35`, `targetSdk 35`, `minSdk 24`.
+### APK (CI)
 
-From a machine with Android SDK / Build Tools and Gradle 8.9 installed:
+O workflow `Build Android APK` compila, assina e publica uma release do GitHub a cada push. Configure no repositório:
+
+| Tipo | Nome | Valor |
+|---|---|---|
+| Variável | `DPC_POLICY_PUBLIC_KEY` | Chave pública gerada por `npm run gen-keys` em `web/` (não é segredo) |
+| Variável | `DPC_SERVER_URL` | URL HTTPS padrão do painel na Vercel (opcional; o QR também informa) |
+| Segredo | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Keystore de release (mantenha-a sempre a mesma: atualizações exigem a mesma assinatura) |
+
+### Local
+
+Requer JDK 17, Android SDK (build-tools 35) e Gradle 8.9+:
 
 ```bash
-cd lockdown-dpc
-gradle :app:assembleDebug
+gradle :app:assembleRelease \
+  -Pdpc.policyPublicKey="$(cat policy-public-key.txt)" \
+  -Pdpc.serverUrl="https://dpc.exemplo.com"
 ```
 
-The generated debug APK is normally at:
+Sem `dpc.policyPublicKey`, o APK funciona apenas no modo local e recusa qualquer política remota.
+
+### Testes do painel e da integração com o app
+
+```bash
+cd web && npm ci && npm run typecheck && npm test && npm run build
+```
+
+`npm test` roda os testes da API contra um Postgres em memória (PGlite) e o **teste de contrato com o app Android**: ele lê os fontes Kotlin (`DeviceAgent`, `PolicyConfig`, `CommandExecutor`, `ProvisioningActivity`), confere cada campo JSON que o app envia e lê contra as respostas reais das rotas, e verifica a assinatura das políticas com o mesmo algoritmo do `PolicySignature.kt` (via JDK; o teste é pulado se não houver `java`).
+
+## Modo local (sem servidor)
+
+O DPC também funciona sem servidor: a política é editada na tela de administração do aparelho e fica salva localmente. Use o `adb` apenas em aparelhos de teste:
+
+```bash
+adb shell dpm set-device-owner br.arthur.rainha.dpc/.AdminReceiver
+```
+
+O comando falha se o aparelho já tiver contas ou outro device owner. Para QR code offline, use `qr-tools/generate_qr.py` (aceita `--server-url` e `--enrollment-token`).
+
+## Estrutura
 
 ```text
-app/build/outputs/apk/debug/app-debug.apk
+app/src/main/java/br/arthur/rainha/dpc/
+  PolicyConfig.kt          modelo da política e armazenamento local
+  PolicyEngine.kt          aplicação via DevicePolicyManager (bloqueio, restrições, lock task)
+  PolicySignature.kt       verificação ECDSA da política
+  DeviceAgent.kt           enrollment, check-in, aplicação e relato de resultados
+  SyncWorker.kt            agendamento com WorkManager
+  ServerClient.kt          HTTPS com o servidor; download de APK com SHA-256
+  CommandExecutor.kt       comandos: instalar/desinstalar, reiniciar, bloquear, senha
+  InstallResultReceiver.kt resultado assíncrono das instalações silenciosas
+  AdminPasswordStore.kt    senha local (PBKDF2 + limitação de tentativas)
+  AdminAccess.kt           diálogos de senha
+  KioskActivity.kt         HOME gerenciado
+  AdminActivity.kt         administração local
+  ProvisioningActivity.kt  QR / Setup Wizard
+  LocalState.kt            estado de enrollment, revisão aplicada e resultados pendentes
+web/                       Next.js (App Router) para a Vercel
+  app/api/                 rotas: painel (/api/*) e aparelhos (/api/v1/*)
+  app/(admin)/, app/login/ páginas do painel (tema Rainha das Sete)
+  lib/                     política, assinatura, Postgres, autenticação
+  scripts/                 gen-keys (par de chaves) e create-admin
+  test/                    testes da API e contrato com o app
+qr-tools/generate_qr.py    QR de provisionamento offline
 ```
 
-This archive does not bundle Gradle wrapper scripts/JAR; use Android Studio or a local Gradle 8.9 installation with the Android Gradle Plugin declared in `build.gradle.kts`.
+## Limitações (leia antes de implantar)
 
-### Before first real deployment
+1. **Recuperação física não é impedida.** Reflash do firmware, modo de recuperação e serviços do fabricante podem contornar qualquer política. Combine com provisionamento zero-touch e controles do fabricante.
+2. **Instalação remota exige device owner.** Apps são baixados do próprio servidor e instalados com `PackageInstaller`. Não há Managed Google Play; o catálogo é o APK enviado pelo painel.
+3. **Chave de assinatura.** Quem tiver a chave privada de política pode enviar políticas a todos os aparelhos. Guarde-a fora do servidor sempre que possível e tenha backup.
+4. **Custom DPC e Play EMM.** Integrações com o Google Play EMM API dependem de aprovação do Android Enterprise e não estão incluídas.
+5. **Compatibilidade.** Restrições e comportamento variam entre fabricantes. Teste em aparelhos reais antes da implantação e mantenha um plano de reprovisionamento.
+6. **Cache de conexão.** O Android limita a sincronização periódica a 15 minutos e pode atrasá-la em modo Doze. Comandos chegam no próximo check-in.
+7. **Falhas de download de APK** marcam o comando como falho; reenvie-o pelo painel.
 
-- Change `applicationId` and `namespace` from `com.example.lockdowndpc` to your permanent package name **before** generating any QR codes or enrolling devices.
-- Build a release APK signed with your permanent release key. Keep that key stable for all future DPC updates; Android requires updates to be signed by the same signer.
-- Host the APK at a stable HTTPS URL accessible during Android Setup Wizard.
-- Replace the example settings and UI branding.
-- Review every restriction against the device's actual usage requirements; for example, disabling Wi-Fi configuration can strand a device that needs network changes.
+## Referências
 
-## Generate a provisioning QR code
-
-The QR generator uses the APK signing certificate SHA-256 digest, URL-safe Base64 encoded, for `PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM`. It is not the APK file's SHA-256 checksum.
-
-Install the Python dependency:
-
-```bash
-python -m pip install -r qr-tools/requirements.txt
-```
-
-Build and sign the release APK, then run:
-
-```bash
-python qr-tools/generate_qr.py \
-  --apk app/build/outputs/apk/release/app-release.apk \
-  --apk-url https://downloads.example.com/lockdown-dpc.apk \
-  --package com.example.lockdowndpc \
-  --out lockdown-device-qr.png \
-  --json-out provisioning.json
-```
-
-`apksigner` from the Android SDK Build Tools must be on `PATH`. If the application ID was changed, use the new value for `--package`.
-
-### Enroll a device
-
-1. Ensure Kvaesitso is installed for the managed user before the DPC compliance activity applies policy. This starter can only restore an app already present on the device; it does not install apps from Managed Google Play.
-2. Factory reset a test device.
-3. At the Android welcome screen, tap the same spot six times to open QR provisioning (the exact prompt can vary by manufacturer / Setup Wizard version).
-4. Connect to Wi-Fi if prompted and scan `lockdown-device-qr.png`.
-5. Complete the fully managed device setup. Kvaesitso becomes the persistent HOME launcher. Open the DPC app from Kvaesitso to reach Admin, select installed apps, configure Chrome, and set the admin PIN.
-
-QR provisioning is supported for fully managed / dedicated devices on Android 7.0+. The DPC's integrated provisioning-mode and compliance activities cover the modern Android 10+ flow.
-
-## Test without QR (development only)
-
-On a factory-reset test device, install the debug APK during initial setup (or install via ADB before assigning ownership, subject to device setup state) and run:
-
-```bash
-adb shell dpm set-device-owner com.example.lockdowndpc/.AdminReceiver
-```
-
-Then launch **Lockdown DPC**. `dpm set-device-owner` will fail if the device has accounts, is already provisioned in an incompatible state, or already has another device owner. Use a dedicated test device.
-
-Useful diagnostics:
-
-```bash
-adb shell dumpsys device_policy
-adb shell dumpsys activity | grep -i locktask
-```
-
-## Configure Chrome
-
-The admin screen accepts one URL pattern per line. A typical allow-only example is:
-
-**Blocked URLs**
-
-```text
-*
-```
-
-**Allowed exceptions**
-
-```text
-https://portal.example.com
-https://help.example.com
-```
-
-Chrome's URL allowlist entries are exceptions to the blocklist. The most specific match determines the result. Review Google's URL filter syntax and test against the exact Chrome version on the target devices. This policy applies to Chrome; it does not create a network-wide firewall and does not automatically constrain other browsers or apps with embedded WebViews.
-
-## How this relates to TestDPC
-
-The supplied `googlesamples/android-testdpc` repository is a valuable reference and testing tool. Its current README describes a Bazel-based sample DPC. This starter is a smaller Kotlin implementation rather than a fork of its source tree, so it is easier to extend as a dedicated-device product. It uses the same Android device-admin / device-owner foundation and native policy APIs.
-
-## Suggested cloud-console architecture (next increment)
-
-To add remote management without rewriting the policy engine:
-
-1. Add a small HTTPS backend with tenant/admin authentication, device records, policy versions and audit history.
-2. During QR enrollment, pass a **non-secret one-time enrollment ID** in `PROVISIONING_ADMIN_EXTRAS_BUNDLE`; exchange it for a device-bound credential after the DPC reaches the backend.
-3. Have the DPC periodically fetch a signed `PolicyConfig` document over TLS. Verify the signature in the app before applying it. Do not place long-lived bearer tokens, passwords or private keys in the QR payload.
-4. Use Firebase Cloud Messaging only as a wake-up signal; the DPC should fetch the authoritative policy over HTTPS.
-5. Report applied policy version and enforcement errors to the backend. Store an offline last-known-good policy so the device remains managed without connectivity.
-6. Build a browser admin UI for device groups, approved package lists, Chrome policy fields, system restrictions, enrollment QR codes, policy rollout and audit logs.
-
-## Project layout
-
-```text
-app/src/main/                  Android DPC implementation
-  AndroidManifest.xml           provisioning actions, launcher and receiver
-  java/.../PolicyEngine.kt      DevicePolicyManager enforcement
-  java/.../PolicyConfig.kt      local policy model and storage
-  java/.../AdminActivity.kt     on-device admin console
-  java/.../KioskActivity.kt     allowlisted launcher
-  java/.../ProvisioningActivity.kt QR / Setup Wizard integration
-qr-tools/generate_qr.py         creates provisioning QR from signed APK
-```
-
-## References
-
-- [Android dedicated devices overview](https://developer.android.com/work/dpc/dedicated-devices)
-- [Build a device policy controller](https://developer.android.com/work/dpc/build-dpc)
-- [Enroll and provision a device](https://developers.google.com/android/management/provision-device)
-- [DevicePolicyManager API](https://developer.android.com/reference/android/app/admin/DevicePolicyManager)
+- [Android dedicated devices](https://developer.android.com/work/dpc/dedicated-devices)
+- [DevicePolicyManager](https://developer.android.com/reference/android/app/admin/DevicePolicyManager)
 - [UserManager restrictions](https://developer.android.com/reference/android/os/UserManager)
-- [Chrome Enterprise policy list](https://chromeenterprise.google/policies/)
-- [Chrome URL blocklist / allowlist guide](https://support.google.com/chrome/a/answer/7532419)
-- [Google TestDPC source](https://github.com/googlesamples/android-testdpc)
+- [PackageInstaller](https://developer.android.com/reference/android/content/pm/PackageInstaller)
+- [Google TestDPC](https://github.com/googlesamples/android-testdpc) (referência de API)

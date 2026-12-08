@@ -1,0 +1,40 @@
+{
+  "name": "rainha-dpc-web",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Painel de gestão e API do Rainha DPC (Next.js, para a Vercel)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "gen-keys": "tsx scripts/gen-keys.ts",
+    "create-admin": "tsx scripts/create-admin.ts"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "next": "^16.5.1",
+    "pg": "^8.23.1",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.2",
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "zod": "^4.6.6"
+  }
+}

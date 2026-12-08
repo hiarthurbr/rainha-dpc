@@ -1,8 +1,10 @@
 package br.arthur.rainha.dpc
 
 import android.app.Activity
-import android.os.Bundle
+import android.graphics.Typeface
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.CheckBox
@@ -11,11 +13,16 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import android.graphics.Typeface
+import java.text.DateFormat
+import java.util.Date
 
+/**
+ * On-device administration screen, reachable only after the administrator password. Shows the management status
+ * and edits the policy, unless the server has made the policy read-only for this device.
+ */
 class AdminActivity : Activity() {
-    private val appChecks = mutableMapOf<String, CheckBox>()
-    private val systemAppChecks = mutableMapOf<String, CheckBox>()
+    private val appChecks = linkedMapOf<String, CheckBox>()
+    private val editable = mutableListOf<View>()
     private val usbDebuggingLock = Any()
     @Volatile private var dashboardResumed = false
     private lateinit var homepage: EditText
@@ -25,8 +32,8 @@ class AdminActivity : Activity() {
     private lateinit var kiosk: CheckBox
     private lateinit var statusBar: CheckBox
     private lateinit var restrictSettings: CheckBox
-    private lateinit var pin: EditText
-    private lateinit var confirmPin: EditText
+    private lateinit var blockUnlisted: CheckBox
+    private lateinit var saveButton: Button
 
     override fun onResume() {
         super.onResume()
@@ -36,7 +43,7 @@ class AdminActivity : Activity() {
             try {
                 PolicyEngine.setUsbDebuggingAllowed(this, true)
             } catch (e: Exception) {
-                toast("Could not enable USB debugging: ${e.message ?: e.javaClass.simpleName}")
+                toast("Não foi possível liberar a depuração USB: ${e.message ?: e.javaClass.simpleName}")
             }
         }
     }
@@ -48,21 +55,27 @@ class AdminActivity : Activity() {
                 try {
                     PolicyEngine.setUsbDebuggingAllowed(this, false)
                 } catch (e: Exception) {
-                    toast("Could not disable USB debugging: ${e.message ?: e.javaClass.simpleName}")
+                    toast("Não foi possível restringir a depuração USB: ${e.message ?: e.javaClass.simpleName}")
                 }
             }
         }
         super.onPause()
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         if (!PolicyEngine.isDeviceOwner(this)) {
-            setContentView(messageView("This app is not the device owner. Provision the device as fully managed before applying device-wide policies."))
+            setContentView(messageView("Este app não é o administrador do dispositivo. Faça o provisionamento como totalmente gerenciado."))
             return
         }
+        render()
+    }
 
+    private fun render() {
         val config = ConfigStore.load(this)
+        val state = LocalState(this)
+        val canEdit = ConfigStore.canEditLocally(this, config)
+
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -70,198 +83,140 @@ class AdminActivity : Activity() {
         }
         scroll.addView(content)
         setContentView(scroll)
+        editable.clear()
+        appChecks.clear()
 
-        content.addView(text("Device policy", 25f, true))
-        content.addView(
-            text(
-                "Choose which apps are permitted in lock-task mode. Kvaesitso is required and is pinned as the device HOME launcher.",
-                14f
-            )
-        )
-        content.addView(section("Approved apps"))
-        content.addView(
-            text(
-                "Select installed apps to make them available. Apps installed later must be selected here before users can launch them from the managed home screen.",
-                13f
-            )
-        )
+        content.addView(text("Configurações do dispositivo", 25f, bold = true))
 
-        val installed = InstalledApps.launchableApps(this)
-        if (installed.isEmpty()) {
-            content.addView(
-                text(
-                    "No launcher apps were found. Install the required apps first, then reopen this screen.",
-                    13f
-                )
-            )
+        content.addView(section("Gerenciamento"))
+        content.addView(text(managementText(state, config), 14f))
+        if (state.isEnrolled) {
+            content.addView(button("Sincronizar agora") {
+                Sync.runNow(this)
+                toast("Sincronização solicitada.")
+            })
         }
-        installed.forEach { info ->
+        if (ConfigStore.source(this) == "remote" && !canEdit) {
+            content.addView(text("A política deste aparelho é gerenciada pelo servidor e não pode ser alterada aqui.", 13f, bold = true))
+        }
+
+        content.addView(section("Aplicativos permitidos"))
+        content.addView(text(
+            "Somente os aplicativos marcados ficam disponíveis. Os demais são ocultados do aparelho. " +
+                "O launcher ${PolicyEngine.KVAESITSO_PACKAGE} e este administrador são sempre mantidos.",
+            13f
+        ))
+        blockUnlisted = checkbox("Bloquear todos os aplicativos não listados", config.blockUnlistedApps)
+        content.addView(blockUnlisted)
+        InstalledApps.launchableApps(this).forEach { info ->
             val packageName = info.activityInfo.packageName
+            if (packageName == PolicyEngine.KVAESITSO_PACKAGE) return@forEach
             val check = CheckBox(this).apply {
                 text = "${info.loadLabel(packageManager)}  ($packageName)"
-                isChecked = packageName == PolicyEngine.KVAESITSO_PACKAGE ||
-                        config.allowedPackages.contains(packageName)
-                isEnabled = packageName != PolicyEngine.KVAESITSO_PACKAGE
+                isChecked = config.allowedPackages.contains(packageName)
                 textSize = 14f
             }
             appChecks[packageName] = check
             content.addView(check)
+            editable += check
         }
+        editable += blockUnlisted
 
-        content.addView(section("System apps"))
-        content.addView(
-            text(
-                "Uncheck a system app to disable it for this device user. Kvaesitso and this admin app are protected.",
-                13f
-            )
-        )
-        InstalledApps.systemApps(this, config.hiddenSystemPackages).forEach { info ->
-            val packageName = info.packageName
-            val check = CheckBox(this).apply {
-                text = "${info.loadLabel(packageManager)}  ($packageName)"
-                isChecked = packageName !in config.hiddenSystemPackages
-                textSize = 14f
-            }
-            systemAppChecks[packageName] = check
-            content.addView(check)
-        }
-
-        content.addView(section("Chrome configuration"))
-        homepage = editText("https://example.org", config.chromeHomepage, false).also {
-            content.addView(text("Homepage URL", 13f, true))
+        content.addView(section("Chrome"))
+        homepage = editText("https://portal.exemplo.com", config.chromeHomepage, multiline = false).also {
+            content.addView(text("Página inicial", 13f, bold = true))
             content.addView(it)
         }
-        blocklist = editText("One URL pattern per line", config.chromeBlocklist.joinToString("\n"), true).also {
-            content.addView(text("Blocked URLs (optional)", 13f, true))
+        blocklist = editText("Um padrão por linha", config.chromeBlocklist.joinToString("\n"), multiline = true).also {
+            content.addView(text("URLs bloqueadas", 13f, bold = true))
             content.addView(it)
         }
-        allowlist = editText("One URL pattern per line", config.chromeAllowlist.joinToString("\n"), true).also {
-            content.addView(text("Allowed exceptions (optional)", 13f, true))
+        allowlist = editText("Um padrão por linha", config.chromeAllowlist.joinToString("\n"), multiline = true).also {
+            content.addView(text("Exceções", 13f, bold = true))
             content.addView(it)
         }
-        incognito = CheckBox(this).apply {
-            text = "Disable Chrome Incognito mode"
-            isChecked = config.disableChromeIncognito
-        }
+        incognito = checkbox("Desabilitar modo anônimo", config.disableChromeIncognito)
         content.addView(incognito)
-        content.addView(
-            text(
-                "Chrome policy names are passed as Android managed-configuration keys. Support depends on the installed Chrome version and policy; see the README for examples.",
-                12f
-            )
-        )
+        editable += listOf(homepage, blocklist, allowlist, incognito)
 
-        content.addView(section("Device lockdown"))
-        kiosk = CheckBox(this).apply {
-            text = "Enable kiosk / lock-task mode"
-            isChecked = config.kioskMode
-        }
-        statusBar = CheckBox(this).apply {
-            text = "Disable status bar and notification shade"
-            isChecked = config.disableStatusBar
-        }
-        restrictSettings = CheckBox(this).apply {
-            text = "Restrict sensitive system settings"
-            isChecked = config.restrictSystemSettings
-        }
+        content.addView(section("Bloqueios do dispositivo"))
+        kiosk = checkbox("Modo quiosque (apenas o app permitido em primeiro plano)", config.kioskMode)
+        statusBar = checkbox("Desabilitar barra de status e notificações", config.disableStatusBar)
+        restrictSettings = checkbox("Bloquear configurações críticas (reset de fábrica, modo de segurança, contas, data/hora)", config.restrictSystemSettings)
         content.addView(kiosk)
         content.addView(statusBar)
         content.addView(restrictSettings)
-        content.addView(
-            text(
-                "The settings restriction preset blocks factory reset, safe boot, adding/removing users, USB file transfer, sideloading, app uninstall and app controls, Bluetooth/location configuration, account changes, credentials and VPN configuration; date/time is restricted on Android 9+. USB debugging is allowed only while this dashboard is open. Wi-Fi configuration is not restricted by this preset, and Play Store app installs remain possible for staging. To use either during staging, the admin must temporarily allow the relevant system app (for example Settings or Play Store) in the app list. Only allowlisted packages can be launched in lock-task mode.",
-                12f
-            )
-        )
+        editable += listOf(kiosk, statusBar, restrictSettings)
+        content.addView(text(
+            "Reset de fábrica, modo de segurança, novos usuários, desinstalação e alterações de contas ficam bloqueados " +
+                "quando as configurações críticas estão ativas. A depuração USB só é liberada enquanto esta tela está aberta.",
+            12f
+        ))
 
-        content.addView(section("Admin access PIN"))
-        content.addView(
-            text(
-                "Set a PIN of at least 6 digits. The managed home screen asks for it before opening this admin screen. Keep it somewhere safe; this starter has no remote PIN recovery.",
-                13f
-            )
-        )
-        pin = editText("New admin PIN (6+ digits)", "", false).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        }
-        confirmPin = editText("Confirm admin PIN", "", false).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        }
-        content.addView(pin)
-        content.addView(confirmPin)
-
-        val save = Button(this).apply {
-            text = "Save and apply policies"
-            setOnClickListener { saveAndApply() }
-        }
-        content.addView(save, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply {
-            topMargin = dp(22)
+        content.addView(section("Senha de administrador"))
+        content.addView(text(
+            "Esta senha protege o acesso a esta tela. Use letras e números; símbolos deixam a senha mais forte.",
+            13f
+        ))
+        content.addView(button("Alterar senha") {
+            AdminAccess.change(this) { render() }
         })
-        val cancel = Button(this).apply {
-            text = "Return to managed home"
-            setOnClickListener { finish() }
+
+        saveButton = button("Salvar e aplicar") { saveAndApply() }.also {
+            content.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply {
+                topMargin = dp(22)
+            })
+            it.isEnabled = canEdit
         }
-        content.addView(cancel)
+        editable.forEach { it.isEnabled = canEdit }
+        content.addView(button("Voltar ao início") { finish() })
+    }
+
+    private fun managementText(state: LocalState, config: PolicyConfig): String {
+        val source = if (ConfigStore.source(this) == "remote") "Gerenciado pelo servidor" else "Modo local"
+        val revision = ConfigStore.revision(this)?.let { " · revisão $it" }.orEmpty()
+        val localChanges = if (ConfigStore.hasLocalChanges(this)) " · alterações locais feitas aqui" else ""
+        val checkin = if (state.lastCheckinAt > 0) {
+            " · último contato ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(state.lastCheckinAt))}"
+        } else {
+            ""
+        }
+        val error = state.lastError?.let { "\nAtenção: $it" }.orEmpty()
+        val blocking = if (config.blockUnlistedApps) "" else "\nBloqueio de apps não listados está desativado."
+        return "$source$revision$localChanges$checkin$error$blocking"
     }
 
     private fun saveAndApply() {
-        val newPin = pin.text.toString().trim()
-        val confirm = confirmPin.text.toString().trim()
-        if (!PinStore.hasPin(this) && newPin.isBlank()) {
-            toast("Set an admin PIN before leaving setup.")
-            return
-        }
-        if (newPin.isNotBlank()) {
-            if (newPin.length < 6) {
-                toast("PIN must contain at least 6 digits.")
-                return
-            }
-            if (newPin != confirm) {
-                toast("PIN confirmation does not match.")
-                return
-            }
-        }
-
         val config = PolicyConfig(
             allowedPackages = appChecks.filterValues { it.isChecked }.keys.toSet(),
-            hiddenSystemPackages = systemAppChecks.filterValues { !it.isChecked }.keys.toSet(),
+            blockUnlistedApps = blockUnlisted.isChecked,
+            kioskMode = kiosk.isChecked,
+            disableStatusBar = statusBar.isChecked,
+            restrictSystemSettings = restrictSettings.isChecked,
+            allowLocalChanges = ConfigStore.load(this).allowLocalChanges,
+            checkinIntervalMinutes = ConfigStore.load(this).checkinIntervalMinutes,
             chromeHomepage = homepage.text.toString().trim(),
             chromeBlocklist = parseLines(blocklist.text.toString()),
             chromeAllowlist = parseLines(allowlist.text.toString()),
-            disableChromeIncognito = incognito.isChecked,
-            kioskMode = kiosk.isChecked,
-            disableStatusBar = statusBar.isChecked,
-            restrictSystemSettings = restrictSettings.isChecked
+            disableChromeIncognito = incognito.isChecked
         )
-
-        val previousHiddenSystemPackages = ConfigStore.load(this).hiddenSystemPackages
-        ConfigStore.save(this, config)
-        if (newPin.isNotBlank()) PinStore.setPin(this, newPin)
-        Toast.makeText(this, "Applying policies…", Toast.LENGTH_SHORT).show()
+        ConfigStore.saveLocal(this, config)
+        toast("Aplicando política…")
         Thread {
-            var error: Exception? = null
-            try {
-                PolicyEngine.apply(this, config, previousHiddenSystemPackages)
+            val message = try {
+                val warnings = PolicyEngine.applyStored(this)
+                if (warnings.isEmpty()) "Política aplicada." else "Aplicada com avisos: ${warnings.first()}"
             } catch (e: Exception) {
-                error = e
+                "Não foi possível aplicar: ${e.message ?: e.javaClass.simpleName}"
             }
             synchronized(usbDebuggingLock) {
                 if (dashboardResumed) {
-                    try {
-                        PolicyEngine.setUsbDebuggingAllowed(this, true)
-                    } catch (e: Exception) {
-                        if (error == null) error = e else error?.addSuppressed(e)
-                    }
+                    runCatching { PolicyEngine.setUsbDebuggingAllowed(this, true) }
                 }
             }
-            val resultError = error
             runOnUiThread {
-                if (resultError == null) {
-                    toast("Policies applied.")
-                    finish()
-                } else {
-                    toast("Could not apply policies: ${resultError.message ?: resultError.javaClass.simpleName}")
-                }
+                toast(message)
+                render()
             }
         }.start()
     }
@@ -277,16 +232,25 @@ class AdminActivity : Activity() {
         if (multiline) {
             minLines = 2
             maxLines = 6
-            gravity = android.view.Gravity.TOP
-            inputType =
-                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
         } else {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
         }
-        layoutParams =
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(8)
-            }
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = dp(8)
+        }
+    }
+
+    private fun checkbox(label: String, checked: Boolean) = CheckBox(this).apply {
+        text = label
+        isChecked = checked
+        textSize = 14f
+    }
+
+    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+        text = label
+        setOnClickListener { onClick() }
     }
 
     private fun section(label: String) = TextView(this).apply {

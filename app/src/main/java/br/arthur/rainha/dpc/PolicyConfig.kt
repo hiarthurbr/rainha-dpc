@@ -1,66 +1,119 @@
 package br.arthur.rainha.dpc
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
-/** Local policy model. Keep this model transport-neutral so a future server can send the same JSON. */
+/**
+ * The policy this device enforces. The same shape is produced by the management server (see web/lib/policy.ts),
+ * so a policy received from the server and a policy edited on the device are interchangeable.
+ */
 data class PolicyConfig(
-    val allowedPackages: Set<String> = setOf(PolicyEngine.KVAESITSO_PACKAGE),
-    val hiddenSystemPackages: Set<String> = emptySet(),
+    /** Packages the administrator allows. Everything else launchable (or user-installed) is hidden when [blockUnlistedApps] is set. */
+    val allowedPackages: Set<String> = emptySet(),
+    val blockUnlistedApps: Boolean = true,
+    val kioskMode: Boolean = true,
+    val disableStatusBar: Boolean = true,
+    val restrictSystemSettings: Boolean = true,
+    /** When the policy comes from the server, this decides whether the on-device admin screen may change it. */
+    val allowLocalChanges: Boolean = true,
+    val checkinIntervalMinutes: Int = 15,
     val chromeHomepage: String = "",
     val chromeBlocklist: List<String> = emptyList(),
     val chromeAllowlist: List<String> = emptyList(),
-    val disableChromeIncognito: Boolean = true,
-    val kioskMode: Boolean = true,
-    val disableStatusBar: Boolean = true,
-    val restrictSystemSettings: Boolean = true
-)
+    val disableChromeIncognito: Boolean = true
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("allowedPackages", JSONArray(allowedPackages.sorted()))
+        .put("blockUnlistedApps", blockUnlistedApps)
+        .put("kioskMode", kioskMode)
+        .put("disableStatusBar", disableStatusBar)
+        .put("restrictSystemSettings", restrictSystemSettings)
+        .put("allowLocalChanges", allowLocalChanges)
+        .put("checkinIntervalMinutes", checkinIntervalMinutes)
+        .put(
+            "chrome",
+            JSONObject()
+                .put("homepage", chromeHomepage)
+                .put("blocklist", JSONArray(chromeBlocklist))
+                .put("allowlist", JSONArray(chromeAllowlist))
+                .put("disableIncognito", disableChromeIncognito)
+        )
 
+    companion object {
+        /** Reads a policy document. Missing fields fall back to the defaults above; unknown fields are ignored. */
+        fun fromJson(json: JSONObject): PolicyConfig {
+            val defaults = PolicyConfig()
+            val chrome = json.optJSONObject("chrome") ?: JSONObject()
+            return PolicyConfig(
+                allowedPackages = stringList(json.optJSONArray("allowedPackages")).toSet(),
+                blockUnlistedApps = json.optBoolean("blockUnlistedApps", defaults.blockUnlistedApps),
+                kioskMode = json.optBoolean("kioskMode", defaults.kioskMode),
+                disableStatusBar = json.optBoolean("disableStatusBar", defaults.disableStatusBar),
+                restrictSystemSettings = json.optBoolean("restrictSystemSettings", defaults.restrictSystemSettings),
+                allowLocalChanges = json.optBoolean("allowLocalChanges", defaults.allowLocalChanges),
+                checkinIntervalMinutes = json.optInt("checkinIntervalMinutes", defaults.checkinIntervalMinutes)
+                    .coerceIn(15, 1440),
+                chromeHomepage = chrome.optString("homepage", ""),
+                chromeBlocklist = stringList(chrome.optJSONArray("blocklist")),
+                chromeAllowlist = stringList(chrome.optJSONArray("allowlist")),
+                disableChromeIncognito = chrome.optBoolean("disableIncognito", defaults.disableChromeIncognito)
+            )
+        }
+
+        private fun stringList(array: JSONArray?): List<String> {
+            if (array == null) return emptyList()
+            return (0 until array.length()).mapNotNull { index ->
+                array.optString(index, "").trim().takeIf { it.isNotEmpty() }
+            }.distinct()
+        }
+    }
+}
+
+/**
+ * Persisted policy plus where it came from. [source] is "local" for a standalone device, or "remote" when the
+ * policy was received from the management server. [localChanges] marks a remote policy edited on the device.
+ */
 object ConfigStore {
     private const val PREFS = "managed_policy"
-    private const val KEY_ALLOWED = "allowed_packages"
-    private const val KEY_HIDDEN_SYSTEM = "hidden_system_packages"
-    private const val KEY_CHROME_HOME = "chrome_home"
-    private const val KEY_CHROME_BLOCK = "chrome_block"
-    private const val KEY_CHROME_ALLOW = "chrome_allow"
-    private const val KEY_CHROME_INCOGNITO = "chrome_incognito"
-    private const val KEY_KIOSK = "kiosk"
-    private const val KEY_STATUS = "status_bar"
-    private const val KEY_RESTRICT = "restrict_settings"
+    private const val KEY_JSON = "policy_json"
+    private const val KEY_SOURCE = "policy_source"
+    private const val KEY_REVISION = "policy_revision"
+    private const val KEY_LOCAL_CHANGES = "local_changes"
 
     fun load(context: Context): PolicyConfig {
-        val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return PolicyConfig(
-            allowedPackages = p.getStringSet(KEY_ALLOWED, setOf(PolicyEngine.KVAESITSO_PACKAGE))?.toSet()
-                ?: setOf(PolicyEngine.KVAESITSO_PACKAGE),
-            hiddenSystemPackages = p.getStringSet(KEY_HIDDEN_SYSTEM, emptySet())?.toSet() ?: emptySet(),
-            chromeHomepage = p.getString(KEY_CHROME_HOME, "") ?: "",
-            chromeBlocklist = splitLines(p.getString(KEY_CHROME_BLOCK, "") ?: ""),
-            chromeAllowlist = splitLines(p.getString(KEY_CHROME_ALLOW, "") ?: ""),
-            disableChromeIncognito = p.getBoolean(KEY_CHROME_INCOGNITO, true),
-            kioskMode = p.getBoolean(KEY_KIOSK, true),
-            disableStatusBar = p.getBoolean(KEY_STATUS, true),
-            restrictSystemSettings = p.getBoolean(KEY_RESTRICT, true)
-        )
+        val raw = prefs(context).getString(KEY_JSON, null) ?: return PolicyConfig()
+        return runCatching { PolicyConfig.fromJson(JSONObject(raw)) }.getOrElse { PolicyConfig() }
     }
 
-    fun save(context: Context, config: PolicyConfig) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putStringSet(KEY_ALLOWED, config.allowedPackages.toSet())
-            .putStringSet(KEY_HIDDEN_SYSTEM, config.hiddenSystemPackages.toSet())
-            .putString(KEY_CHROME_HOME, config.chromeHomepage.trim())
-            .putString(KEY_CHROME_BLOCK, config.chromeBlocklist.joinToString("\n"))
-            .putString(KEY_CHROME_ALLOW, config.chromeAllowlist.joinToString("\n"))
-            .putBoolean(KEY_CHROME_INCOGNITO, config.disableChromeIncognito)
-            .putBoolean(KEY_KIOSK, config.kioskMode)
-            .putBoolean(KEY_STATUS, config.disableStatusBar)
-            .putBoolean(KEY_RESTRICT, config.restrictSystemSettings)
-            .apply()
+    fun source(context: Context): String = prefs(context).getString(KEY_SOURCE, "local") ?: "local"
+
+    fun revision(context: Context): String? = prefs(context).getString(KEY_REVISION, null)
+
+    fun hasLocalChanges(context: Context): Boolean = prefs(context).getBoolean(KEY_LOCAL_CHANGES, false)
+
+    /** Stores a policy edited on the device. On a managed device this is recorded as a local change. */
+    fun saveLocal(context: Context, config: PolicyConfig) {
+        val managed = source(context) == "remote"
+        prefs(context).edit()
+            .putString(KEY_JSON, config.toJson().toString())
+            .putBoolean(KEY_LOCAL_CHANGES, managed)
+            .commit()
     }
 
-    private fun splitLines(value: String): List<String> = value
-        .lineSequence()
-        .map { it.trim() }
-        .filter { it.isNotEmpty() }
-        .distinct()
-        .toList()
+    /** Stores a policy received from the server, replacing whatever was on the device. */
+    fun saveRemote(context: Context, config: PolicyConfig, revision: String) {
+        prefs(context).edit()
+            .putString(KEY_JSON, config.toJson().toString())
+            .putString(KEY_SOURCE, "remote")
+            .putString(KEY_REVISION, revision)
+            .putBoolean(KEY_LOCAL_CHANGES, false)
+            .commit()
+    }
+
+    /** Whether the on-device admin screen may change the policy right now. */
+    fun canEditLocally(context: Context, config: PolicyConfig = load(context)): Boolean =
+        source(context) != "remote" || config.allowLocalChanges
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

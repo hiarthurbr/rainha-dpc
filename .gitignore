@@ -6,3 +6,6 @@ local.properties
 *.jks
 *.keystore
 qr-tools/__pycache__/
+web/node_modules/
+web/.next/
+*.pem

@@ -2,30 +2,31 @@ package br.arthur.rainha.dpc
 
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
-import android.os.Bundle
-import android.text.InputType
+import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Date
 
+/** The managed HOME screen: lists only the apps the administrator allowed, and gates the admin screen by password. */
 class KioskActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-    }
+    private var setupDialog: AlertDialog? = null
 
     override fun onResume() {
         super.onResume()
         render()
-        if (PolicyEngine.isDeviceOwner(this) && !PinStore.hasPin(this)) {
-            startActivity(Intent(this, AdminActivity::class.java))
+        if (PolicyEngine.isDeviceOwner(this) && !AdminPasswordStore.isSet(this)) {
+            if (setupDialog?.isShowing != true) {
+                setupDialog = AdminAccess.requireSetup(this) { render() }
+            }
         }
         enterLockTaskIfConfigured()
     }
@@ -36,26 +37,31 @@ class KioskActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(26), dp(20), dp(20))
         }
-        val title = TextView(this).apply {
-            text = "Approved apps"
+        root.addView(TextView(this).apply {
+            text = "Aplicativos"
             textSize = 26f
-            setPadding(0, 0, 0, dp(10))
-        }
-        root.addView(title)
+            setPadding(0, 0, 0, dp(4))
+        })
+        root.addView(TextView(this).apply {
+            text = statusLine()
+            textSize = 13f
+            setPadding(0, 0, 0, dp(12))
+        })
 
         if (!PolicyEngine.isDeviceOwner(this)) {
             root.addView(TextView(this).apply {
-                text =
-                    "Not yet enrolled as a fully managed device. Factory-reset the device and provision it with the generated QR code, or use the ADB test command in README.md."
+                text = "Este aparelho ainda não é gerenciado (device owner). Faça o provisionamento com o QR code gerado pelo painel."
                 textSize = 15f
             })
         }
 
-        val available = InstalledApps.launchableApps(this)
-            .filter { config.allowedPackages.contains(it.activityInfo.packageName) }
+        val available = InstalledApps.launchableApps(this).filter {
+            val packageName = it.activityInfo.packageName
+            packageName != PolicyEngine.KVAESITSO_PACKAGE && config.allowedPackages.contains(packageName)
+        }
         if (available.isEmpty()) {
             root.addView(TextView(this).apply {
-                text = "No approved apps are configured. Open Admin to select the apps users should be able to use."
+                text = "Nenhum aplicativo liberado. O administrador precisa permitir aplicativos na política do dispositivo."
                 textSize = 15f
                 setPadding(0, dp(16), 0, dp(16))
             })
@@ -70,15 +76,13 @@ class KioskActivity : Activity() {
                 setOnClickListener {
                     val launch = packageManager.getLaunchIntentForPackage(packageName)
                     if (launch == null) {
-                        Toast.makeText(this@KioskActivity, "No launch activity for $packageName", Toast.LENGTH_SHORT)
-                            .show()
+                        toast("Não há tela inicial para $packageName")
                     } else {
                         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         try {
                             startActivity(launch)
                         } catch (e: Exception) {
-                            Toast.makeText(this@KioskActivity, "Could not open app: ${e.message}", Toast.LENGTH_LONG)
-                                .show()
+                            toast("Não foi possível abrir o app: ${e.message}")
                         }
                     }
                 }
@@ -88,40 +92,35 @@ class KioskActivity : Activity() {
             })
         }
 
-        val spacer = TextView(this).apply { text = "" }
+        val spacer = TextView(this)
         root.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
-        val admin = Button(this).apply {
-            text = "Admin settings"
+        root.addView(Button(this).apply {
+            text = "Configurações do administrador"
             setOnClickListener { requestAdminAccess() }
-        }
-        root.addView(admin, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
 
         val scroll = ScrollView(this)
         scroll.addView(root)
         setContentView(scroll)
     }
 
+    private fun statusLine(): String {
+        val state = LocalState(this)
+        if (!state.isEnrolled) return "Modo local — sem servidor de gestão."
+        val checkin = state.lastCheckinAt
+        val lastContact = if (checkin > 0) DateFormat.format("dd/MM HH:mm", Date(checkin)).toString() else "nunca"
+        val error = state.lastError?.let { " · atenção: $it" }.orEmpty()
+        return "Gerenciado pelo servidor · último contato: $lastContact$error"
+    }
+
     private fun requestAdminAccess() {
-        if (!PinStore.hasPin(this)) {
-            startActivity(Intent(this, AdminActivity::class.java))
+        if (!AdminPasswordStore.isSet(this)) {
+            setupDialog = AdminAccess.requireSetup(this) { startActivity(Intent(this, AdminActivity::class.java)) }
             return
         }
-        val input = EditText(this).apply {
-            hint = "Admin PIN"
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+        AdminAccess.unlock(this) {
+            startActivity(Intent(this, AdminActivity::class.java))
         }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Administrator access")
-            .setView(input)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Unlock") { _, _ ->
-                if (PinStore.verify(this, input.text.toString())) {
-                    startActivity(Intent(this, AdminActivity::class.java))
-                } else {
-                    Toast.makeText(this, "Incorrect PIN", Toast.LENGTH_SHORT).show()
-                }
-            }
-            .show()
     }
 
     private fun enterLockTaskIfConfigured() {
@@ -149,6 +148,8 @@ class KioskActivity : Activity() {
             }
         }
     }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

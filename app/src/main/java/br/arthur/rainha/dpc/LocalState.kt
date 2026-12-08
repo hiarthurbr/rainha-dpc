@@ -1,0 +1,112 @@
+package br.arthur.rainha.dpc
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Device-side state for the management connection: enrollment identity, the policy revision last applied,
+ * command results waiting to be reported, and the set of apps this app has hidden.
+ */
+class LocalState(context: Context) {
+    private val prefs = context.getSharedPreferences("dpc_state", Context.MODE_PRIVATE)
+
+    val isEnrolled: Boolean
+        get() = !deviceToken.isNullOrBlank() && !serverUrl.isNullOrBlank()
+
+    /** Server URL from the QR code, falling back to the URL compiled into the APK. */
+    var serverUrl: String?
+        get() = prefs.getString(KEY_SERVER_URL, null)?.takeIf { it.isNotBlank() }
+            ?: BuildConfig.DEFAULT_SERVER_URL.takeIf { it.isNotBlank() }
+        set(value) = write { putString(KEY_SERVER_URL, value) }
+
+    var deviceToken: String?
+        get() = prefs.getString(KEY_DEVICE_TOKEN, null)
+        private set(value) = write { putString(KEY_DEVICE_TOKEN, value) }
+
+    /** One-time token from the enrollment QR code. Cleared as soon as enrollment succeeds or is refused. */
+    var pendingEnrollmentToken: String?
+        get() = prefs.getString(KEY_ENROLLMENT_TOKEN, null)
+        set(value) = write { putString(KEY_ENROLLMENT_TOKEN, value) }
+
+    var appliedRevision: String?
+        get() = prefs.getString(KEY_APPLIED_REVISION, null)
+        set(value) = write { putString(KEY_APPLIED_REVISION, value) }
+
+    var checkinIntervalMinutes: Int
+        get() = prefs.getInt(KEY_INTERVAL, 15)
+        set(value) = write { putInt(KEY_INTERVAL, value) }
+
+    var lastCheckinAt: Long
+        get() = prefs.getLong(KEY_LAST_CHECKIN, 0L)
+        set(value) = write { putLong(KEY_LAST_CHECKIN, value) }
+
+    var lastError: String?
+        get() = prefs.getString(KEY_LAST_ERROR, null)
+        set(value) = write { putString(KEY_LAST_ERROR, value?.take(500)) }
+
+    /** Packages this app is currently hiding because the policy does not allow them. */
+    var hiddenByPolicy: Set<String>
+        get() = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
+        set(value) = write { putStringSet(KEY_HIDDEN, value.toSet()) }
+
+    fun completeEnrollment(deviceToken: String) {
+        write {
+            putString(KEY_DEVICE_TOKEN, deviceToken)
+            remove(KEY_ENROLLMENT_TOKEN)
+        }
+    }
+
+    /** Forgets the server identity, for example after the server retired this device. */
+    fun clearEnrollment() {
+        write {
+            remove(KEY_DEVICE_TOKEN)
+            remove(KEY_APPLIED_REVISION)
+        }
+    }
+
+    /** Results of commands that finished on the device and have not yet been acknowledged by the server. */
+    fun pendingResults(): JSONArray {
+        val raw = prefs.getString(KEY_RESULTS, null) ?: return JSONArray()
+        return runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+    }
+
+    fun addResult(commandId: String, succeeded: Boolean, message: String) {
+        val results = pendingResults()
+        results.put(
+            JSONObject()
+                .put("id", commandId)
+                .put("succeeded", succeeded)
+                .put("message", message.take(500))
+        )
+        // Committed synchronously: a reboot may follow right after a result is recorded.
+        prefs.edit().putString(KEY_RESULTS, results.toString()).commit()
+    }
+
+    fun removeResults(commandIds: Set<String>) {
+        val kept = JSONArray()
+        val results = pendingResults()
+        for (index in 0 until results.length()) {
+            val item = results.getJSONObject(index)
+            if (item.getString("id") !in commandIds) kept.put(item)
+        }
+        prefs.edit().putString(KEY_RESULTS, kept.toString()).commit()
+    }
+
+    private fun write(change: SharedPreferences.Editor.() -> Unit) {
+        prefs.edit().apply(change).commit()
+    }
+
+    companion object {
+        private const val KEY_SERVER_URL = "server_url"
+        private const val KEY_DEVICE_TOKEN = "device_token"
+        private const val KEY_ENROLLMENT_TOKEN = "enrollment_token"
+        private const val KEY_APPLIED_REVISION = "applied_revision"
+        private const val KEY_INTERVAL = "checkin_interval"
+        private const val KEY_LAST_CHECKIN = "last_checkin"
+        private const val KEY_LAST_ERROR = "last_error"
+        private const val KEY_HIDDEN = "hidden_by_policy"
+        private const val KEY_RESULTS = "pending_results"
+    }
+}

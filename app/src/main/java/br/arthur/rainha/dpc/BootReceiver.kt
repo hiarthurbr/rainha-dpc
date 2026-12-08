@@ -11,9 +11,13 @@ class BootReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         Thread {
             try {
-                PolicyEngine.apply(context, ConfigStore.load(context))
-            } catch (_: Exception) {
-                // Avoid a boot-looping receiver. The policy can be reviewed from the DPC admin screen.
+                // Restrictions and app hiding are not persisted by Android across every OEM build; reapply them.
+                PolicyEngine.applyStored(context)
+                val state = LocalState(context)
+                if (state.isEnrolled) Sync.schedule(context, state.checkinIntervalMinutes)
+            } catch (e: Exception) {
+                // Do not crash the boot path; the error is shown in the admin screen and retried on sync.
+                LocalState(context).lastError = e.message
             } finally {
                 pendingResult.finish()
             }
