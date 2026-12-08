@@ -44,18 +44,25 @@ export default function AppsPage() {
         setProgress('Enviando para o armazenamento…');
         const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/\.apk$/i, '');
         // Envio direto do navegador ao Vercel Blob (privado): o arquivo não passa pelas funções da Vercel.
+        // Tenta o modo configurado e, se o Blob recusar (store do outro tipo), o outro.
+        const modes = data!.blobAccess === 'private' ? (['private', 'public'] as const) : (['public', 'private'] as const);
         let blob;
-        try {
-          blob = await upload(`apks/${safeName}.apk`, file, {
-          access: data!.blobAccess,
-          handleUploadUrl: '/api/apps/upload',
-          headers: { 'x-csrf-token': getCsrf() },
-          contentType: 'application/vnd.android.package-archive',
-          onUploadProgress: ({ percentage }) => setProgress(`Enviando… ${Math.round(percentage)}%`)
-          });
-        } catch (error) {
-          throw new Error(`Falha no envio ao Blob: ${error instanceof Error ? error.message : String(error)}`);
+        let firstError = '';
+        for (const access of modes) {
+          try {
+            blob = await upload(`apks/${safeName}.apk`, file, {
+              access,
+              handleUploadUrl: '/api/apps/upload',
+              headers: { 'x-csrf-token': getCsrf() },
+              contentType: 'application/vnd.android.package-archive',
+              onUploadProgress: ({ percentage }) => setProgress(`Enviando… ${Math.round(percentage)}%`)
+            });
+            break;
+          } catch (error) {
+            firstError ||= error instanceof Error ? error.message : String(error);
+          }
         }
+        if (!blob) throw new Error(`Falha no envio ao Blob: ${firstError}`);
         setProgress('Conferindo o arquivo (SHA-256)…');
         try {
           await api('POST', '/api/apps', { source: 'blob', pathname: blob.pathname, ...meta });
