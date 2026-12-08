@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
 
@@ -15,8 +17,9 @@
 
     <application
         android:allowBackup="false"
-        android:label="Rainha DPC"
+        android:label="@string/app_name"
         android:supportsRtl="true"
+        android:usesCleartextTraffic="false"
         android:theme="@style/AppTheme">
 
         <activity
@@ -41,7 +44,7 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Android 10+ integrated DPC provisioning flow. -->
+        <!-- Android 10+ integrated DPC provisioning flow, plus the legacy QR action. -->
         <activity
             android:name=".ProvisioningActivity"
             android:exported="true"
@@ -80,6 +83,15 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Receives the result of silent app installs and uninstalls started by the device owner. -->
+        <receiver
+            android:name=".InstallResultReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="br.arthur.rainha.dpc.INSTALL_RESULT" />
             </intent-filter>
         </receiver>
     </application>

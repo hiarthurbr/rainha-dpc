@@ -7,16 +7,19 @@ import android.content.Intent
 class AdminReceiver : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)
-        // For the legacy QR provisioning flow, establish the safe baseline as soon as the
-        // device-admin component is enabled. The Android 10+ compliance activity reapplies it.
-        if (PolicyEngine.isDeviceOwner(context)) {
-            Thread {
-                try {
-                    PolicyEngine.apply(context, ConfigStore.load(context))
-                } catch (_: Exception) {
-                    // Admin can inspect status and retry from the app after provisioning completes.
-                }
-            }.start()
-        }
+        // Establish the policy as soon as this app becomes administrator; pending enrollment is handled by sync.
+        if (!PolicyEngine.isDeviceOwner(context)) return
+        Thread {
+            try {
+                PolicyEngine.applyStored(context)
+            } catch (e: Exception) {
+                LocalState(context).lastError = e.message
+            }
+        }.start()
+        val state = LocalState(context)
+        if (state.isEnrolled || !state.pendingEnrollmentToken.isNullOrBlank()) Sync.runNow(context)
     }
+
+    override fun onDisableRequested(context: Context, intent: Intent): CharSequence =
+        "Desativar a administração remove o gerenciamento e as restrições da empresa. Confirme apenas se o administrador autorizar."
 }

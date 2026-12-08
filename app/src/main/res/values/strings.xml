@@ -1,5 +1,5 @@
 <resources>
     <string name="app_name">Rainha DPC</string>
     <string name="admin_label">Rainha DPC</string>
-    <string name="admin_description">Aplica restições de dispositivo gerenciadas pela empresa.</string>
+    <string name="admin_description">Aplica restrições de dispositivo gerenciadas pela empresa.</string>
 </resources>

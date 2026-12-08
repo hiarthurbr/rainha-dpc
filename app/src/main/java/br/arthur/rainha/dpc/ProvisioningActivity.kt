@@ -5,18 +5,23 @@ import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.PersistableBundle
 import android.widget.TextView
 
-/** Handles the Android 10+ integrated DPC flow and the legacy managed-device action. */
+/**
+ * Handles QR / Setup Wizard provisioning (Android 7+ legacy action and Android 10+ compliance flow).
+ * The QR's admin extras carry the management server URL and a single-use enrollment token. Nothing secret that
+ * lasts beyond enrollment is ever placed in the QR code.
+ */
 class ProvisioningActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(TextView(this).apply {
-            text = "Applying device policy…"
+            text = "Aplicando política do dispositivo…"
             textSize = 18f
             setPadding(32, 40, 32, 40)
         })
-        persistNonSecretEnrollmentExtras()
+        storeEnrollmentExtras()
 
         when (intent.action) {
             DevicePolicyManager.ACTION_GET_PROVISIONING_MODE -> returnProvisioningMode()
@@ -27,15 +32,22 @@ class ProvisioningActivity : Activity() {
         }
     }
 
-    private fun persistNonSecretEnrollmentExtras() {
-        // QR payloads may carry a non-secret enrollment reference for a future management server.
-        // Never put passwords, API tokens or private keys in this bundle.
-        val extras = intent.getBundleExtra(DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE)
-        val enrollmentId = extras?.getString("enrollmentId")?.trim().orEmpty()
-        if (enrollmentId.isNotEmpty()) {
-            getSharedPreferences("enrollment", MODE_PRIVATE).edit()
-                .putString("enrollment_id", enrollmentId)
-                .apply()
+    private fun storeEnrollmentExtras() {
+        val extras = provisioningExtras() ?: return
+        val serverUrl = extras.getString("serverUrl")?.trim().orEmpty()
+        val token = extras.getString("enrollmentToken")?.trim().orEmpty()
+        val state = LocalState(this)
+        if (serverUrl.startsWith("https://")) state.serverUrl = serverUrl
+        if (token.length in 16..256) state.pendingEnrollmentToken = token
+    }
+
+    private fun provisioningExtras(): PersistableBundle? {
+        val name = DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(name, PersistableBundle::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(name) as? PersistableBundle
         }
     }
 
@@ -66,12 +78,15 @@ class ProvisioningActivity : Activity() {
         Thread {
             val ready = try {
                 if (PolicyEngine.isDeviceOwner(this)) {
-                    PolicyEngine.apply(this, ConfigStore.load(this))
+                    PolicyEngine.applyStored(this)
+                    // Enrollment (and the server's policy) happens as soon as the network is available.
+                    if (LocalState(this).pendingEnrollmentToken != null) Sync.runNow(this)
                     true
                 } else {
                     false
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                LocalState(this).lastError = e.message
                 false
             }
             runOnUiThread {
