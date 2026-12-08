@@ -13,7 +13,7 @@ export const maxDuration = 60;
 export const GET = route(async ({ req }) => {
   const s = await store();
   await authAdmin(req, s, false);
-  return json({ apps: await s.listApps(), blobEnabled: config.blobEnabled, maxApkBytes: config.maxApkBytes });
+  return json({ apps: await s.listApps(), blobEnabled: config.blobEnabled, blobAccess: config.blobAccess, maxApkBytes: config.maxApkBytes });
 });
 
 /**
@@ -43,6 +43,7 @@ export const POST = route(async ({ req }) => {
     try {
       hashed = await hashBlob(location, config.maxApkBytes);
     } catch (error) {
+      console.error('apps: could not register blob', location, error);
       await removeBlob(location);
       throw error;
     }

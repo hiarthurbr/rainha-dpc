@@ -1,5 +1,6 @@
 import { get } from '@vercel/blob';
 import { authDevice } from '@/lib/auth';
+import { config } from '@/lib/config';
 import { SHA256_RE } from '@/lib/apks';
 import { HttpError, route } from '@/lib/http';
 import { store } from '@/lib/store';
@@ -23,7 +24,7 @@ export const GET = route<{ sha256: string }>(async ({ req, params }) => {
   if (app.storage === 'external') {
     return new Response(null, { status: 302, headers: { Location: app.location, 'Cache-Control': 'no-store' } });
   }
-  const blob = await get(app.location, { access: 'private', useCache: false });
+  const blob = await get(app.location, { access: config.blobAccess, useCache: false });
   if (!blob || blob.statusCode !== 200) throw new HttpError(404, 'APK file not found in storage');
   return new Response(blob.stream, {
     status: 200,

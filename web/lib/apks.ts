@@ -65,7 +65,7 @@ export async function hashExternal(url: string, maxBytes: number): Promise<Hashe
 /** Confere um APK enviado ao Vercel Blob (privado) e devolve seu hash e tamanho. */
 export async function hashBlob(pathname: string, maxBytes: number): Promise<HashedFile> {
   if (!pathname.startsWith(BLOB_PREFIX) || pathname.includes('..')) throw new HttpError(400, 'invalid blob pathname');
-  const result = await get(pathname, { access: 'private', useCache: false });
+  const result = await get(pathname, { access: config.blobAccess, useCache: false });
   if (!result || result.statusCode !== 200) throw new HttpError(404, 'the uploaded file was not found in storage');
   return hashStream(result.stream, maxBytes);
 }

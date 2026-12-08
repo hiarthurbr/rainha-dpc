@@ -3,7 +3,7 @@
 import { upload } from '@vercel/blob/client';
 import { useState } from 'react';
 import { ActionButton, Badge, Loading, PageHead, Panel, useToast } from '@/components/ui';
-import { api, getCsrf, useLoad } from '@/lib/client';
+import { api, errorText, getCsrf, useLoad } from '@/lib/client';
 
 type AppRow = {
   id: string;
@@ -20,7 +20,7 @@ const PACKAGE_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 
 export default function AppsPage() {
   const notify = useToast();
-  const { data, error, reload } = useLoad<{ apps: AppRow[]; blobEnabled: boolean; maxApkBytes: number }>('/api/apps');
+  const { data, error, reload } = useLoad<{ apps: AppRow[]; blobEnabled: boolean; blobAccess: 'private' | 'public'; maxApkBytes: number }>('/api/apps');
   const [source, setSource] = useState<'blob' | 'external'>('blob');
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState('');
@@ -44,15 +44,24 @@ export default function AppsPage() {
         setProgress('Enviando para o armazenamento…');
         const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/\.apk$/i, '');
         // Envio direto do navegador ao Vercel Blob (privado): o arquivo não passa pelas funções da Vercel.
-        const blob = await upload(`apks/${safeName}.apk`, file, {
-          access: 'private',
+        let blob;
+        try {
+          blob = await upload(`apks/${safeName}.apk`, file, {
+          access: data!.blobAccess,
           handleUploadUrl: '/api/apps/upload',
           headers: { 'x-csrf-token': getCsrf() },
           contentType: 'application/vnd.android.package-archive',
           onUploadProgress: ({ percentage }) => setProgress(`Enviando… ${Math.round(percentage)}%`)
-        });
+          });
+        } catch (error) {
+          throw new Error(`Falha no envio ao Blob: ${error instanceof Error ? error.message : String(error)}`);
+        }
         setProgress('Conferindo o arquivo (SHA-256)…');
-        await api('POST', '/api/apps', { source: 'blob', pathname: blob.pathname, ...meta });
+        try {
+          await api('POST', '/api/apps', { source: 'blob', pathname: blob.pathname, ...meta });
+        } catch (error) {
+          throw new Error(`O arquivo foi enviado, mas o registro no catálogo falhou: ${errorText(error)}`);
+        }
       } else {
         if (!url.trim()) throw new Error('Informe a URL https do APK.');
         setProgress('Baixando e conferindo o arquivo (SHA-256)…');
