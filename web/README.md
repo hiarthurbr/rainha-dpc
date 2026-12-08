@@ -30,6 +30,7 @@ Aplicação **Next.js 16** (App Router) que reúne o painel de administração, 
    | `POLICY_SIGNING_KEY` | sim | Chave privada ECDSA P-256 (PEM; vale colar com `\n` no lugar das quebras de linha). **Guarde um backup**: sem ela, o app não valida mais as políticas. |
    | `SETUP_TOKEN` | sim, no primeiro acesso | Segredo que autoriza criar o primeiro administrador. |
    | `DATABASE_URL` / `BLOB_READ_WRITE_TOKEN` | sim | Preenchidas pela integração do passo 2. |
+   | `BLOB_ACCESS` | não | `private` (padrão) ou `public`: o tipo do Blob store. Se o store foi criado como público, defina `public`; do contrário o envio de APK falha com 400. |
    | `PUBLIC_URL` | não | Endereço público HTTPS do painel, gravado no QR. Se ficar vazio, usa o domínio de produção da Vercel. |
    | `DPC_APK_URL`, `DPC_APK_CHECKSUM` | não | Valores padrão da release do DPC (também editáveis na página *Enrollment*). |
    | `SESSION_HOURS` | não | Validade da sessão do painel (1 a 72 h, padrão 8). |

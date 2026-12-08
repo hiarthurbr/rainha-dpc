@@ -22,6 +22,7 @@ export const POST = route(async ({ req }) => {
     body,
     onBeforeGenerateToken: async (pathname) => {
       if (!pathname.startsWith(BLOB_PREFIX) || pathname.includes('..') || !/\.apk$/i.test(pathname)) {
+        console.error('apps/upload: rejected pathname', pathname);
         throw new HttpError(400, `APK uploads must go to ${BLOB_PREFIX}*.apk`);
       }
       return {

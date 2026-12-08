@@ -24,6 +24,10 @@ export const config = {
     const value = Number(process.env.MAX_APK_BYTES || 300 * 1024 * 1024);
     return Number.isFinite(value) && value > 0 ? value : 300 * 1024 * 1024;
   },
+  /** Deve coincidir com o tipo do Blob store criado na Vercel (private ou public). Padrão: private. */
+  get blobAccess(): 'private' | 'public' {
+    return process.env.BLOB_ACCESS?.trim().toLowerCase() === 'public' ? 'public' : 'private';
+  },
   get blobEnabled(): boolean {
     return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
   },
