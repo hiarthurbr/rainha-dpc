@@ -45,6 +45,15 @@ CREATE TABLE IF NOT EXISTS enrollments (
   created_by TEXT,
   revoked_at TEXT
 );
+CREATE TABLE IF NOT EXISTS profiles (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  description TEXT NOT NULL DEFAULT '',
+  policy_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT
+);
 CREATE TABLE IF NOT EXISTS apps (
   id TEXT PRIMARY KEY,
   package_name TEXT NOT NULL,
@@ -91,6 +100,18 @@ export class Store {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
     this.db.exec(SCHEMA);
+    this.#migrate();
+  }
+
+  /** Adds columns introduced after the first release. Safe to run on every start. */
+  #migrate() {
+    const addColumn = (table, column, definition) => {
+      const columns = this.#all(`PRAGMA table_info(${table})`).map((row) => row.name);
+      if (!columns.includes(column)) this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    };
+    // A null profile means "use the global policy".
+    addColumn('devices', 'profile_id', 'TEXT');
+    addColumn('enrollments', 'profile_id', 'TEXT');
   }
 
   close() {
@@ -173,12 +194,13 @@ export class Store {
 
   // ---- devices -------------------------------------------------------------
 
-  createDevice({ name, tokenHash, model, manufacturer, androidVersion, sdkInt }) {
+  createDevice({ name, tokenHash, model, manufacturer, androidVersion, sdkInt, profileId }) {
     const id = randomUUID();
     this.#run(
-      `INSERT INTO devices (id, name, token_hash, model, manufacturer, android_version, sdk_int, enrolled_at, last_seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, name, tokenHash, model ?? null, manufacturer ?? null, androidVersion ?? null, sdkInt ?? null, nowIso(), nowIso()
+      `INSERT INTO devices (id, name, token_hash, model, manufacturer, android_version, sdk_int, enrolled_at, last_seen_at, profile_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, name, tokenHash, model ?? null, manufacturer ?? null, androidVersion ?? null, sdkInt ?? null, nowIso(), nowIso(),
+      profileId ?? null
     );
     return this.getDevice(id);
   }
@@ -199,6 +221,10 @@ export class Store {
 
   renameDevice(id, name) {
     this.#run('UPDATE devices SET name = ? WHERE id = ?', name, id);
+  }
+
+  setDeviceProfile(id, profileId) {
+    this.#run('UPDATE devices SET profile_id = ? WHERE id = ?', profileId ?? null, id);
   }
 
   setDeviceOverride(id, override) {
@@ -233,6 +259,7 @@ export class Store {
       manufacturer: row.manufacturer,
       androidVersion: row.android_version,
       sdkInt: row.sdk_int,
+      profileId: row.profile_id ?? null,
       override: JSON.parse(row.override_json),
       appliedRevision: row.applied_revision,
       status: JSON.parse(row.status_json),
@@ -245,11 +272,11 @@ export class Store {
 
   // ---- enrollments -----------------------------------------------------------
 
-  createEnrollment({ label, tokenHash, expiresAt, createdBy }) {
+  createEnrollment({ label, tokenHash, expiresAt, createdBy, profileId }) {
     const id = randomUUID();
     this.#run(
-      'INSERT INTO enrollments (id, label, token_hash, created_at, expires_at, created_by) VALUES (?, ?, ?, ?, ?, ?)',
-      id, label, tokenHash, nowIso(), expiresAt, createdBy ?? null
+      'INSERT INTO enrollments (id, label, token_hash, created_at, expires_at, created_by, profile_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      id, label, tokenHash, nowIso(), expiresAt, createdBy ?? null, profileId ?? null
     );
     return this.getEnrollment(id);
   }
@@ -292,7 +319,73 @@ export class Store {
       expiresAt: row.expires_at,
       usedAt: row.used_at,
       deviceId: row.device_id,
+      profileId: row.profile_id ?? null,
       status
+    };
+  }
+
+  // ---- profiles (named, reusable policies) ----------------------------------------
+
+  createProfile({ name, description, policy, updatedBy }) {
+    const id = randomUUID();
+    const at = nowIso();
+    this.#run(
+      `INSERT INTO profiles (id, name, description, policy_json, created_at, updated_at, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      id, name, description ?? '', JSON.stringify(policy), at, at, updatedBy ?? null
+    );
+    return this.getProfile(id);
+  }
+
+  getProfile(id) {
+    return this.#decodeProfile(this.#get('SELECT * FROM profiles WHERE id = ?', id));
+  }
+
+  findProfileByName(name) {
+    return this.#decodeProfile(this.#get('SELECT * FROM profiles WHERE name = ?', name));
+  }
+
+  listProfiles() {
+    return this.#all('SELECT * FROM profiles ORDER BY name COLLATE NOCASE').map((row) => this.#decodeProfile(row));
+  }
+
+  updateProfile(id, { name, description, policy, updatedBy }) {
+    this.#run(
+      'UPDATE profiles SET name = ?, description = ?, policy_json = ?, updated_at = ?, updated_by = ? WHERE id = ?',
+      name, description ?? '', JSON.stringify(policy), nowIso(), updatedBy ?? null, id
+    );
+    return this.getProfile(id);
+  }
+
+  /** Devices (retired ones excluded) currently assigned to a profile. */
+  devicesWithProfile(profileId) {
+    return this.#all('SELECT * FROM devices WHERE profile_id = ? AND retired_at IS NULL', profileId)
+      .map((row) => this.#decodeDevice(row));
+  }
+
+  /**
+   * Deletes a profile. Pending enrollments that point at it are revoked, and leftover references
+   * (used enrollments, retired devices) are cleared. The caller must have checked that no live device uses it.
+   */
+  deleteProfile(id) {
+    this.transaction(() => {
+      this.#run('UPDATE enrollments SET revoked_at = ? WHERE profile_id = ? AND used_at IS NULL AND revoked_at IS NULL', nowIso(), id);
+      this.#run('UPDATE enrollments SET profile_id = NULL WHERE profile_id = ?', id);
+      this.#run('UPDATE devices SET profile_id = NULL WHERE profile_id = ?', id);
+      this.#run('DELETE FROM profiles WHERE id = ?', id);
+    });
+  }
+
+  #decodeProfile(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      policy: JSON.parse(row.policy_json),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      updatedBy: row.updated_by
     };
   }
 

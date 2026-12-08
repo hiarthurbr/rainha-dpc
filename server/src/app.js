@@ -60,10 +60,62 @@ export function createApp({ store, config, signingKey, limiter = new FailureLimi
     };
   }
 
+  /** The policy a device's override is applied to: its profile's policy, or the global policy when it has none. */
+  function basePolicyFor(device) {
+    const profile = device.profileId ? store.getProfile(device.profileId) : null;
+    return profile ? profile.policy : currentGlobalPolicy().policy;
+  }
+
   function devicePolicy(device) {
-    const policy = effectivePolicy(currentGlobalPolicy().policy, device.override);
+    const policy = effectivePolicy(basePolicyFor(device), device.override);
     const revision = policyRevision(policy);
     return { policy, revision };
+  }
+
+  /** Returns the problems that a new base policy would cause for the given devices' overrides. */
+  function overrideConflicts(basePolicy, devices) {
+    return devices
+      .filter((device) => Object.keys(device.override).length > 0)
+      .flatMap((device) => {
+        try {
+          validateOverride(basePolicy, device.override);
+          return [];
+        } catch (error) {
+          return [`${device.name}: ${error.message}`];
+        }
+      });
+  }
+
+  function summarizeProfile(profile, deviceCount) {
+    return {
+      id: profile.id,
+      name: profile.name,
+      description: profile.description,
+      policy: profile.policy,
+      revision: policyRevision(profile.policy),
+      deviceCount,
+      createdAt: profile.createdAt,
+      updatedAt: profile.updatedAt,
+      updatedBy: profile.updatedBy
+    };
+  }
+
+  function profileInput(body, { existingId } = {}) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (name.length < 2 || name.length > 80) throw new ValidationError(['name must have between 2 and 80 characters']);
+    const description = body.description === undefined ? '' : body.description;
+    if (typeof description !== 'string' || description.length > 300) {
+      throw new ValidationError(['description must be a string of at most 300 characters']);
+    }
+    const clash = store.findProfileByName(name);
+    if (clash && clash.id !== existingId) throw new HttpError(409, 'a profile with this name already exists');
+    return { name, description: description.trim() };
+  }
+
+  function requireProfile(id) {
+    const profile = store.getProfile(String(id));
+    if (!profile) throw new HttpError(404, 'profile not found');
+    return profile;
   }
 
   function summarizeDevice(device) {
@@ -81,6 +133,8 @@ export function createApp({ store, config, signingKey, limiter = new FailureLimi
       online: !device.retiredAt && Date.now() - lastSeen < ONLINE_WINDOW_MS,
       retired: Boolean(device.retiredAt),
       hasOverride: Object.keys(device.override).length > 0,
+      profileId: device.profileId,
+      profileName: device.profileId ? store.getProfile(device.profileId)?.name ?? null : null,
       appliedRevision: device.appliedRevision,
       effectiveRevision: revision,
       inSync: device.appliedRevision === revision,
@@ -226,22 +280,86 @@ export function createApp({ store, config, signingKey, limiter = new FailureLimi
     const admin = authAdmin(ctx.req, true);
     const policy = normalizePolicy(await readJson(ctx.req));
     const revision = policyRevision(policy);
-    // Every device override must still be valid under the new global policy.
-    const conflicts = store.listDevices()
-      .filter((device) => Object.keys(device.override).length > 0)
-      .flatMap((device) => {
-        try {
-          validateOverride(policy, device.override);
-          return [];
-        } catch (error) {
-          return [`${device.name}: ${error.message}`];
-        }
-      });
+    // Every override of a device that follows the global policy must still be valid under the new one.
+    const conflicts = overrideConflicts(policy, store.listDevices().filter((device) => !device.profileId));
     if (conflicts.length) throw new ValidationError(['device overrides would become invalid', ...conflicts]);
     const saved = { policy, revision, updatedAt: new Date().toISOString(), updatedBy: admin.username };
     store.setSetting('global_policy', saved);
     store.addAudit(admin.username, 'policy.update', 'global', { revision });
     sendJson(ctx.res, 200, saved);
+  });
+
+  // ---- admin: profiles (named policies a device can follow instead of the global one) ---------
+
+  router.get('/api/profiles', async (ctx) => {
+    authAdmin(ctx.req, false);
+    const counts = new Map();
+    for (const device of store.listDevices()) {
+      if (device.profileId && !device.retiredAt) counts.set(device.profileId, (counts.get(device.profileId) ?? 0) + 1);
+    }
+    sendJson(ctx.res, 200, { profiles: store.listProfiles().map((profile) => summarizeProfile(profile, counts.get(profile.id) ?? 0)) });
+  });
+
+  router.post('/api/profiles', async (ctx) => {
+    const admin = authAdmin(ctx.req, true);
+    const body = await readJson(ctx.req);
+    const { name, description } = profileInput(body);
+    // A new profile starts as a copy of the global policy unless one is given.
+    const policy = body.policy === undefined ? currentGlobalPolicy().policy : normalizePolicy(body.policy);
+    const profile = store.createProfile({ name, description, policy, updatedBy: admin.username });
+    store.addAudit(admin.username, 'profile.create', profile.id, { name });
+    sendJson(ctx.res, 201, summarizeProfile(profile, 0));
+  });
+
+  router.get('/api/profiles/:id', async (ctx) => {
+    authAdmin(ctx.req, false);
+    const profile = requireProfile(ctx.params.id);
+    sendJson(ctx.res, 200, summarizeProfile(profile, store.devicesWithProfile(profile.id).length));
+  });
+
+  router.put('/api/profiles/:id', async (ctx) => {
+    const admin = authAdmin(ctx.req, true);
+    const profile = requireProfile(ctx.params.id);
+    const body = await readJson(ctx.req);
+    const { name, description } = profileInput(body, { existingId: profile.id });
+    const policy = normalizePolicy(body.policy);
+    const devices = store.devicesWithProfile(profile.id);
+    const conflicts = overrideConflicts(policy, devices);
+    if (conflicts.length) throw new ValidationError(['device overrides would become invalid', ...conflicts]);
+    const saved = store.updateProfile(profile.id, { name, description, policy, updatedBy: admin.username });
+    store.addAudit(admin.username, 'profile.update', profile.id, { name, revision: policyRevision(policy) });
+    sendJson(ctx.res, 200, summarizeProfile(saved, devices.length));
+  });
+
+  router.delete('/api/profiles/:id', async (ctx) => {
+    const admin = authAdmin(ctx.req, true);
+    const profile = requireProfile(ctx.params.id);
+    const devices = store.devicesWithProfile(profile.id);
+    if (devices.length) {
+      throw new HttpError(409, 'move the devices to another profile before deleting this one', devices.map((device) => device.name));
+    }
+    store.deleteProfile(profile.id);
+    store.addAudit(admin.username, 'profile.delete', profile.id, { name: profile.name });
+    sendJson(ctx.res, 200, { ok: true });
+  });
+
+  // ---- admin: overview ------------------------------------------------------------------------------
+
+  router.get('/api/summary', async (ctx) => {
+    authAdmin(ctx.req, false);
+    const devices = store.listDevices().filter((device) => !device.retiredAt).map(summarizeDevice);
+    const online = devices.filter((device) => device.online).length;
+    sendJson(ctx.res, 200, {
+      devices: devices.length,
+      online,
+      offline: devices.length - online,
+      outOfSync: devices.filter((device) => !device.inSync).length,
+      withLocalChanges: devices.filter((device) => device.localChanges).length,
+      profiles: store.listProfiles().length,
+      pendingEnrollments: store.listEnrollments().filter((enrollment) => enrollment.status === 'active').length,
+      recentDevices: [...devices].sort((a, b) => String(b.lastSeenAt ?? '').localeCompare(String(a.lastSeenAt ?? ''))).slice(0, 6),
+      recentActivity: store.listAudit(6)
+    });
   });
 
   // ---- admin: DPC release (what enrollment QR codes point at) ---------------------------
@@ -277,7 +395,12 @@ export function createApp({ store, config, signingKey, limiter = new FailureLimi
 
   router.get('/api/enrollments', async (ctx) => {
     authAdmin(ctx.req, false);
-    sendJson(ctx.res, 200, { enrollments: store.listEnrollments() });
+    sendJson(ctx.res, 200, {
+      enrollments: store.listEnrollments().map((enrollment) => ({
+        ...enrollment,
+        profileName: enrollment.profileId ? store.getProfile(enrollment.profileId)?.name ?? null : null
+      }))
+    });
   });
 
   router.post('/api/enrollments', async (ctx) => {
@@ -286,15 +409,20 @@ export function createApp({ store, config, signingKey, limiter = new FailureLimi
     const label = typeof body.label === 'string' && body.label.trim() ? body.label.trim().slice(0, 100) : 'Novo dispositivo';
     const hours = body.expiresInHours === undefined ? 24 : Number(body.expiresInHours);
     if (!Number.isInteger(hours) || hours < 1 || hours > 168) throw new ValidationError(['expiresInHours must be between 1 and 168']);
+    let profile = null;
+    if (body.profileId !== undefined && body.profileId !== null && body.profileId !== '') {
+      profile = requireProfile(body.profileId);
+    }
     assertReleaseComplete();
     const token = randomToken(24);
     const enrollment = store.createEnrollment({
       label,
       tokenHash: sha256Hex(token),
       expiresAt: new Date(Date.now() + hours * 3600e3).toISOString(),
-      createdBy: admin.username
+      createdBy: admin.username,
+      profileId: profile?.id ?? null
     });
-    store.addAudit(admin.username, 'enrollment.create', enrollment.id, { label });
+    store.addAudit(admin.username, 'enrollment.create', enrollment.id, { label, profile: profile?.name ?? null });
     const qr = await provisioningFor(token);
     // The token is only ever shown here; the server keeps just its hash.
     sendJson(ctx.res, 201, { enrollment, token, provisioning: qr.payload, qrDataUrl: qr.qrDataUrl });
@@ -339,10 +467,25 @@ export function createApp({ store, config, signingKey, limiter = new FailureLimi
     sendJson(ctx.res, 200, summarizeDevice(store.getDevice(device.id)));
   });
 
+  router.put('/api/devices/:id/profile', async (ctx) => {
+    const admin = authAdmin(ctx.req, true);
+    const device = requireDevice(ctx);
+    if (device.retiredAt) throw new HttpError(409, 'device is retired');
+    const body = await readJson(ctx.req);
+    const wanted = body.profileId === undefined || body.profileId === null || body.profileId === '' ? null : String(body.profileId);
+    const profile = wanted ? requireProfile(wanted) : null;
+    const base = profile ? profile.policy : currentGlobalPolicy().policy;
+    const conflicts = overrideConflicts(base, [device]);
+    if (conflicts.length) throw new ValidationError(['the device override is not valid under this profile', ...conflicts]);
+    store.setDeviceProfile(device.id, profile?.id ?? null);
+    store.addAudit(admin.username, 'device.profile', device.id, { profile: profile?.name ?? null });
+    sendJson(ctx.res, 200, summarizeDevice(store.getDevice(device.id)));
+  });
+
   router.put('/api/devices/:id/override', async (ctx) => {
     const admin = authAdmin(ctx.req, true);
     const device = requireDevice(ctx);
-    const override = validateOverride(currentGlobalPolicy().policy, await readJson(ctx.req));
+    const override = validateOverride(basePolicyFor(device), await readJson(ctx.req));
     store.setDeviceOverride(device.id, override);
     store.addAudit(admin.username, 'device.override', device.id, override);
     sendJson(ctx.res, 200, summarizeDevice(store.getDevice(device.id)));
@@ -469,7 +612,8 @@ export function createApp({ store, config, signingKey, limiter = new FailureLimi
         model,
         manufacturer,
         androidVersion: cleanText(info.androidVersion, 20),
-        sdkInt: Number.isInteger(info.sdkInt) ? info.sdkInt : null
+        sdkInt: Number.isInteger(info.sdkInt) ? info.sdkInt : null,
+        profileId: enrollment.profile_id && store.getProfile(enrollment.profile_id) ? enrollment.profile_id : null
       });
       if (!store.consumeEnrollment(enrollment.id, created.id)) throw new HttpError(409, 'enrollment token was already used');
       return created;

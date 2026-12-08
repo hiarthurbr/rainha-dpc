@@ -306,6 +306,131 @@ test('deleting an app removes its file only when no catalog entry uses it', asyn
   assert.equal(existsSync(join(dir, 'apks', `${apkSha}.apk`)), false);
 });
 
+test('profiles are validated, unique by name, and start as a copy of the global policy', async () => {
+  const invalid = await adminCall('POST', '/api/profiles', { body: { name: 'Caixa', policy: { allowedPackages: ['bad'] } } });
+  assert.equal(invalid.status, 400);
+  const shortName = await adminCall('POST', '/api/profiles', { body: { name: 'x' } });
+  assert.equal(shortName.status, 400);
+
+  const copy = await adminCall('POST', '/api/profiles', { body: { name: 'Cópia do global', description: 'sem política própria' } });
+  assert.equal(copy.status, 201);
+  const global = await adminCall('GET', '/api/policy');
+  assert.deepEqual(copy.data.policy, global.data.policy);
+  assert.equal(copy.data.revision, global.data.revision);
+
+  const created = await adminCall('POST', '/api/profiles', {
+    body: { name: 'Caixa', description: 'Frente de loja', policy: { allowedPackages: ['com.example.pos'], kioskMode: true } }
+  });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.data.policy.allowedPackages, ['com.example.pos']);
+  profileId = created.data.id;
+
+  const duplicate = await adminCall('POST', '/api/profiles', { body: { name: 'caixa' } });
+  assert.equal(duplicate.status, 409, 'names are unique ignoring case');
+
+  const listed = await adminCall('GET', '/api/profiles');
+  assert.deepEqual(listed.data.profiles.map((profile) => profile.name), ['Caixa', 'Cópia do global']);
+
+  await adminCall('DELETE', `/api/profiles/${copy.data.id}`);
+});
+
+let profileId;
+let profiledDeviceId;
+let profiledDeviceToken;
+
+test('an enrollment bound to a profile gives the device that profile as its policy', async () => {
+  const unknown = await adminCall('POST', '/api/enrollments', { body: { label: 'x', profileId: 'does-not-exist' } });
+  assert.equal(unknown.status, 404);
+
+  const created = await adminCall('POST', '/api/enrollments', { body: { label: 'Caixa 2', profileId } });
+  assert.equal(created.status, 201);
+  const listed = await adminCall('GET', '/api/enrollments');
+  assert.equal(listed.data.enrollments.find((item) => item.id === created.data.enrollment.id).profileName, 'Caixa');
+
+  const enrolled = await call('POST', '/api/v1/enroll', {
+    body: { enrollmentToken: created.data.token, device: { model: 'Pixel Perfil', manufacturer: 'Acme' } }
+  });
+  assert.equal(enrolled.status, 201);
+  profiledDeviceId = enrolled.data.deviceId;
+  profiledDeviceToken = enrolled.data.deviceToken;
+  const signed = JSON.parse(enrolled.data.policy.payload);
+  assert.deepEqual(signed.policy.allowedPackages, ['com.example.pos'], 'profile policy, not the global one');
+  assert.equal(verifyText(publicKey, enrolled.data.policy.payload, enrolled.data.policy.signature), true);
+
+  const detail = await adminCall('GET', `/api/devices/${profiledDeviceId}`);
+  assert.equal(detail.data.profileId, profileId);
+  assert.equal(detail.data.profileName, 'Caixa');
+});
+
+test('editing a profile re-sends the policy to its devices only; the global policy does not reach them', async () => {
+  const auth = { authorization: `Bearer ${profiledDeviceToken}` };
+  const first = await call('POST', '/api/v1/checkin', { body: { status: {} }, headers: auth });
+  const applied = first.data.revision;
+  const synced = await call('POST', '/api/v1/checkin', { body: { status: {}, appliedRevision: applied }, headers: auth });
+  assert.equal(synced.data.policy, null);
+
+  const globalBefore = (await adminCall('GET', '/api/policy')).data;
+  await adminCall('PUT', '/api/policy', { body: { ...globalBefore.policy, allowedPackages: ['com.android.chrome', 'com.example.other'] } });
+  const untouched = await call('POST', '/api/v1/checkin', { body: { status: {}, appliedRevision: applied }, headers: auth });
+  assert.equal(untouched.data.policy, null, 'a global change does not affect a device that follows a profile');
+  await adminCall('PUT', '/api/policy', { body: globalBefore.policy });
+
+  const current = (await adminCall('GET', `/api/profiles/${profileId}`)).data;
+  const updated = await adminCall('PUT', `/api/profiles/${profileId}`, {
+    body: { name: current.name, description: current.description, policy: { ...current.policy, allowedPackages: ['com.example.pos', 'com.example.scanner'] } }
+  });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.data.deviceCount, 1);
+  const resent = await call('POST', '/api/v1/checkin', { body: { status: {}, appliedRevision: applied }, headers: auth });
+  assert.deepEqual(JSON.parse(resent.data.policy.payload).policy.allowedPackages, ['com.example.pos', 'com.example.scanner']);
+});
+
+test('a device can be moved between a profile and the global policy', async () => {
+  const moved = await adminCall('PUT', `/api/devices/${deviceId}/profile`, { body: { profileId } });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.data.profileName, 'Caixa');
+  const detail = await adminCall('GET', `/api/devices/${deviceId}`);
+  assert.deepEqual(detail.data.effectivePolicy.allowedPackages, ['com.example.pos', 'com.example.scanner']);
+
+  const back = await adminCall('PUT', `/api/devices/${deviceId}/profile`, { body: { profileId: null } });
+  assert.equal(back.data.profileId, null);
+  const missing = await adminCall('PUT', `/api/devices/${deviceId}/profile`, { body: { profileId: 'nope' } });
+  assert.equal(missing.status, 404);
+});
+
+test('a profile in use cannot be deleted; deleting one revokes its pending enrollments', async () => {
+  const inUse = await adminCall('DELETE', `/api/profiles/${profileId}`);
+  assert.equal(inUse.status, 409);
+  const inUseName = (await adminCall('GET', `/api/devices/${profiledDeviceId}`)).data.name;
+  assert.deepEqual(inUse.data.details, [inUseName], 'the error lists the devices that block the deletion');
+
+  const pending = await adminCall('POST', '/api/enrollments', { body: { label: 'Pendente', profileId } });
+  assert.equal(pending.status, 201);
+
+  await adminCall('PUT', `/api/devices/${profiledDeviceId}/profile`, { body: { profileId: null } });
+  const removed = await adminCall('DELETE', `/api/profiles/${profileId}`);
+  assert.equal(removed.status, 200);
+
+  const enrollments = await adminCall('GET', '/api/enrollments');
+  const entry = enrollments.data.enrollments.find((item) => item.id === pending.data.enrollment.id);
+  assert.equal(entry.status, 'revoked');
+  assert.equal(entry.profileId, null);
+  const stillThere = await adminCall('GET', `/api/devices/${profiledDeviceId}`);
+  assert.equal(stillThere.data.profileId, null);
+});
+
+test('summary counts devices, profiles and pending enrollments', async () => {
+  const summary = await adminCall('GET', '/api/summary');
+  assert.equal(summary.status, 200);
+  assert.equal(summary.data.devices, 2);
+  assert.equal(summary.data.online, 2);
+  assert.equal(summary.data.offline, 0);
+  assert.equal(summary.data.profiles, 0);
+  assert.ok(Array.isArray(summary.data.recentDevices) && summary.data.recentDevices.length === 2);
+  assert.ok(summary.data.recentActivity.length > 0 && summary.data.recentActivity.length <= 6);
+  await adminCall('DELETE', `/api/devices/${profiledDeviceId}`);
+});
+
 test('retiring a device revokes its token', async () => {
   const retired = await adminCall('DELETE', `/api/devices/${deviceId}`);
   assert.equal(retired.status, 200);

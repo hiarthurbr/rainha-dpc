@@ -6,7 +6,7 @@ Solução de gestão para dispositivos Android **totalmente gerenciados** (compa
 |---|---|---|
 | **DPC (app Android)** | `app/` | Device Policy Controller. Roda como *device owner*, bloqueia os apps não permitidos, impede reset/reativação do aparelho e protege as configurações locais com senha. |
 | **Servidor de gestão** | `server/` | API HTTPS que faz o enrollment, recebe o check-in dos aparelhos, assina e distribui as políticas e enfileira comandos. |
-| **Painel web** | `server/public/` | Dashboard para enrollment (QR), política global, override por aparelho, instalação/desinstalação de apps, comandos remotos e auditoria. Servido pelo próprio servidor. |
+| **Painel web** | `server/public/` | Dashboard com visão geral da frota, enrollment (QR), política global, **perfis de política**, override por aparelho, instalação/desinstalação de apps, comandos remotos e auditoria. Servido pelo próprio servidor. |
 
 O APK é gerado pela CI do GitHub (`.github/workflows/android-apk.yml`); os testes do servidor rodam em `.github/workflows/server-tests.yml`.
 
@@ -32,7 +32,8 @@ A depuração USB fica restrita e só é liberada enquanto a tela de administra�
 
 **Gestão remota.** Pelo painel é possível:
 - inscrever aparelhos por QR code (token de uso único e validade configurável);
-- editar a política global e criar **overrides por aparelho** (JSON parcial, `null` volta ao valor global);
+- editar a política global, criar **perfis** (políticas com nome, como "Caixa" ou "Estoque") e atribuí-los a aparelhos ou ao QR de enrollment;
+- criar **overrides por aparelho** (JSON parcial sobre o perfil ou a política global, `null` volta ao valor da base);
 - enviar APKs ao catálogo e **instalar/desinstalar** apps remotamente (instalação silenciosa, o aparelho é device owner);
 - bloquear a tela, reiniciar, sincronizar agora e redefinir a senha local;
 - definir se a tela local do aparelho pode alterar a política (`allowLocalChanges`);
@@ -40,7 +41,7 @@ A depuração USB fica restrita e só é liberada enquanto a tela de administra�
 
 ## Como uma política chega ao aparelho
 
-1. O administrador salva a política global ou um override. O servidor valida tudo, calcula a **política efetiva** de cada aparelho e um *revision* (hash do conteúdo).
+1. O administrador salva a política global, um perfil ou um override. O servidor valida tudo, calcula a **política efetiva** de cada aparelho (perfil ou global, mais o override) e um *revision* (hash do conteúdo).
 2. A política é serializada em JSON canônico e **assinada com ECDSA P-256**. O aparelho recebe o texto exato assinado.
 3. No check-in (a cada `checkinIntervalMinutes`, mínimo 15), o DPC verifica a assinatura com a **chave pública embutida no APK**. Assinatura inválida = a política é descartada e a anterior continua valendo.
 4. Só depois de verificada a política é gravada e aplicada. O aparelho informa a revisão aplicada; o painel mostra se a política está em dia.

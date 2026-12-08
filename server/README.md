@@ -62,14 +62,22 @@ Para automação, passe a senha por `ADMIN_PASSWORD` ou pelo stdin, nunca como a
 
 | Página | Para que serve |
 |---|---|
-| **Dispositivos** | Lista, estado online/offline, política em dia ou pendente. |
-| **Dispositivo** | Nome, status reportado, comandos (sincronizar, bloquear, reiniciar, instalar/desinstalar app, redefinir senha local), override, política efetiva, apps instalados e histórico. |
-| **Enrollment** | Gera QR de provisionamento (token de uso único), lista e revoga tokens, e configura o release do DPC (URL do APK, checksum do certificado, URL do servidor). |
-| **Política global** | Apps permitidos, bloqueios, modo quiosque, Chrome e intervalo de check-in. |
+| **Visão geral** | Totais da frota (online, offline, política pendente, alterações locais), contatos e atividade recentes. |
+| **Dispositivos** | Lista, perfil, estado online/offline, política em dia ou pendente. |
+| **Dispositivo** | Nome, perfil, status reportado, comandos (sincronizar, bloquear, reiniciar, instalar/desinstalar app, redefinir senha local), override, política efetiva, apps instalados e histórico. |
+| **Perfis** | Políticas com nome (ex.: "Caixa", "Estoque") que vários aparelhos seguem. Aparelhos sem perfil seguem a política global. |
+| **Enrollment** | Gera QR de provisionamento (token de uso único, com o perfil que o aparelho vai seguir), lista e revoga tokens, e configura o release do DPC (URL do APK, checksum do certificado, URL do servidor). |
+| **Política global** | Política dos aparelhos sem perfil: apps permitidos, bloqueios, modo quiosque, Chrome e intervalo de check-in. |
 | **Aplicativos** | Catálogo de APKs (upload com cálculo de SHA-256). |
 | **Auditoria** | Ações administrativas e enrollments. |
 
 O checksum do certificado de assinatura para o campo *Release do DPC* é o valor `Android provisioning certificate SHA-256 checksum` impresso no resumo do job da CI. Também pode ser obtido com `apksigner verify --print-certs app-release.apk` e convertido para Base64 URL-safe sem padding.
+
+### Perfis, política global e override
+
+A política efetiva de um aparelho é calculada em camadas: a **base** é a política do perfil do aparelho (ou a política global, se ele não tiver perfil), e o **override** do aparelho é aplicado por cima. Editar um perfil gera uma nova revisão e só os aparelhos desse perfil recebem a mudança; editar a política global só afeta os aparelhos sem perfil.
+
+Um perfil novo começa como cópia da política global. Não é possível excluir um perfil enquanto houver aparelhos nele; ao excluir, os enrollments pendentes que apontam para ele são revogados.
 
 ## Modelo de dados e de segurança
 
@@ -86,9 +94,11 @@ Painel (cookie de sessão + `x-csrf-token` nas alterações):
 
 - `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
 - `GET|PUT /api/policy`
+- `GET /api/summary`
+- `GET|POST /api/profiles`, `GET|PUT|DELETE /api/profiles/:id`
 - `GET|PUT /api/settings/dpc-release`
-- `GET /api/enrollments`, `POST /api/enrollments`, `DELETE /api/enrollments/:id`
-- `GET /api/devices`, `GET|PATCH|DELETE /api/devices/:id`, `PUT /api/devices/:id/override`
+- `GET /api/enrollments`, `POST /api/enrollments` (aceita `profileId`), `DELETE /api/enrollments/:id`
+- `GET /api/devices`, `GET|PATCH|DELETE /api/devices/:id`, `PUT /api/devices/:id/profile`, `PUT /api/devices/:id/override`
 - `GET|POST /api/devices/:id/commands`
 - `GET /api/apps`, `POST /api/apps?packageName=…` (corpo = APK), `DELETE /api/apps/:id`
 - `GET /api/audit`

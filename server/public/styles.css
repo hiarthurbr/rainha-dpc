@@ -82,6 +82,14 @@ button.small-btn { padding: 4px 10px; font-size: 12px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; word-break: break-word; }
 
+.tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-bottom: 16px; }
+.tile { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); }
+.tile:hover { text-decoration: none; border-color: #bcd3ee; }
+.tile strong { font-size: 26px; line-height: 1.1; }
+.tile span { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+.tile.ok strong { color: var(--ok); }
+.tile.warn strong { color: var(--warn); }
+
 .qr { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
 .qr img { width: 260px; height: 260px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .token { font-family: ui-monospace, monospace; word-break: break-all; background: #fff8e6; border: 1px dashed #e8c15b; padding: 8px; border-radius: 8px; }

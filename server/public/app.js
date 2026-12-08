@@ -132,6 +132,9 @@ async function ensureSession() {
 
 const routes = [
   [/^#\/login$/, () => loginView(), 'login'],
+  [/^#\/overview$/, () => overviewView(), 'overview'],
+  [/^#\/profiles$/, () => profilesView(), 'profiles'],
+  [/^#\/profiles\/([^/]+)$/, (m) => profileView(decodeURIComponent(m[1])), 'profiles'],
   [/^#\/devices$/, () => devicesView(), 'devices'],
   [/^#\/devices\/([^/]+)$/, (m) => deviceView(decodeURIComponent(m[1])), 'devices'],
   [/^#\/enrollment$/, () => enrollmentView(), 'enrollment'],
@@ -141,19 +144,19 @@ const routes = [
 ];
 
 async function route() {
-  const hash = location.hash || '#/devices';
+  const hash = location.hash || '#/overview';
   const signedIn = await ensureSession();
   if (!signedIn && hash !== '#/login') {
     location.hash = '#/login';
     return;
   }
   if (signedIn && hash === '#/login') {
-    location.hash = '#/devices';
+    location.hash = '#/overview';
     return;
   }
   const match = routes.find(([pattern]) => pattern.test(hash));
   if (!match) {
-    location.hash = '#/devices';
+    location.hash = '#/overview';
     return;
   }
   setNav(match[2]);
@@ -189,7 +192,7 @@ function loginView() {
         const result = await api('POST', '/api/auth/login', { username: username.value, password: password.value });
         state.csrf = result.csrfToken;
         state.username = result.username;
-        location.hash = '#/devices';
+        location.hash = '#/overview';
         route();
       } catch (err) {
         error.textContent = err.message;
@@ -224,13 +227,14 @@ async function devicesView() {
   const refresh = el('button', { class: 'ghost', type: 'button', text: 'Atualizar', onclick: () => route() });
   const table = el('table', {},
     el('thead', {}, el('tr', {},
-      el('th', { text: 'Nome' }), el('th', { text: 'Modelo' }), el('th', { text: 'Android' }),
+      el('th', { text: 'Nome' }), el('th', { text: 'Perfil' }), el('th', { text: 'Modelo' }), el('th', { text: 'Android' }),
       el('th', { text: 'Estado' }), el('th', { text: 'Último contato' }))),
     el('tbody', {}, devices.map((device) => el('tr', {
       class: 'clickable',
       onclick: () => { location.hash = `#/devices/${encodeURIComponent(device.id)}`; }
     },
     el('td', {}, device.name, device.hasOverride ? el('span', { class: 'small muted', text: '  · override' }) : null),
+    el('td', { text: device.profileName ?? 'Padrão' }),
     el('td', { text: [device.manufacturer, device.model].filter(Boolean).join(' ') || '—' }),
     el('td', { text: device.androidVersion ?? '—' }),
     el('td', {}, deviceStateBadges(device)),
@@ -244,24 +248,44 @@ async function devicesView() {
 }
 
 async function deviceView(id) {
-  const [device, { apps }] = await Promise.all([
+  const [device, { apps }, { profiles }] = await Promise.all([
     api('GET', `/api/devices/${encodeURIComponent(id)}`),
-    api('GET', '/api/apps')
+    api('GET', '/api/apps'),
+    api('GET', '/api/profiles')
   ]);
   const panels = [];
 
   // Identity
   const nameInput = el('input', { type: 'text', value: device.name, maxlength: 100 });
+  const profileSelect = el('select', {},
+    el('option', { value: '', text: 'Padrão (política global)' }),
+    profiles.map((profile) => el('option', { value: profile.id, text: profile.name })));
+  profileSelect.value = device.profileId ?? '';
   panels.push(el('section', { class: 'panel' },
     el('h2', { text: 'Dispositivo' }),
     el('dl', { class: 'kv' },
       el('dt', { text: 'Fabricante / modelo' }), el('dd', { text: [device.manufacturer, device.model].filter(Boolean).join(' ') || '—' }),
       el('dt', { text: 'Android' }), el('dd', { text: device.androidVersion ? `${device.androidVersion} (API ${device.sdkInt ?? '?'})` : '—' }),
+      el('dt', { text: 'Perfil' }), el('dd', { text: device.profileName ?? 'Padrão (política global)' }),
       el('dt', { text: 'Inscrito em' }), el('dd', { text: formatDate(device.enrolledAt) }),
       el('dt', { text: 'Último contato' }), el('dd', { text: formatDate(device.lastSeenAt) }),
       el('dt', { text: 'Política aplicada' }), el('dd', { text: device.appliedRevision ?? 'nenhuma' }),
       el('dt', { text: 'Política esperada' }), el('dd', { text: device.effectiveRevision })),
     el('label', { text: 'Nome' }), nameInput,
+    device.retired ? null : [
+      el('label', { text: 'Perfil de política' }),
+      el('div', { class: 'row' }, profileSelect,
+        el('button', {
+          type: 'button',
+          class: 'ghost',
+          text: 'Aplicar perfil',
+          onclick: guarded(async () => {
+            await api('PUT', `/api/devices/${encodeURIComponent(id)}/profile`, { profileId: profileSelect.value || null });
+            toast('Perfil aplicado. O dispositivo receberá a política no próximo check-in.');
+            route();
+          })
+        }))
+    ],
     el('div', { class: 'actions' },
       el('button', {
         type: 'button',
@@ -357,7 +381,7 @@ async function deviceView(id) {
     JSON.stringify(device.override, null, 2));
   panels.push(el('section', { class: 'panel' },
     el('h2', { text: 'Override desta máquina' }),
-    el('p', { class: 'muted small', text: 'JSON parcial mesclado sobre a política global. Use null para voltar ao valor global. Ex.: {"allowedPackages": ["com.exemplo.pos"]}' }),
+    el('p', { class: 'muted small', text: 'JSON parcial mesclado sobre a política do perfil do aparelho (ou a global, se ele não tiver perfil). Use null para voltar ao valor global. Ex.: {"allowedPackages": ["com.exemplo.pos"]}' }),
     overrideText,
     el('div', { class: 'actions' },
       el('button', {
@@ -406,19 +430,27 @@ async function deviceView(id) {
 // ---- enrollment ---------------------------------------------------------------------------
 
 async function enrollmentView() {
-  const [{ enrollments }, release] = await Promise.all([
+  const [, release, { profiles }] = await Promise.all([
     api('GET', '/api/enrollments'),
-    api('GET', '/api/settings/dpc-release')
+    api('GET', '/api/settings/dpc-release'),
+    api('GET', '/api/profiles')
   ]);
   const result = el('div', { class: 'panel', hidden: true });
 
   const label = el('input', { type: 'text', value: 'Dispositivo', maxlength: 100 });
   const hours = el('input', { type: 'number', min: 1, max: 168, value: 24 });
+  const profile = el('select', {},
+    el('option', { value: '', text: 'Padrão (política global)' }),
+    profiles.map((item) => el('option', { value: item.id, text: item.name })));
   const create = el('button', {
     type: 'button',
     text: 'Gerar QR de provisionamento',
     onclick: guarded(async () => {
-      const created = await api('POST', '/api/enrollments', { label: label.value, expiresInHours: Number(hours.value) });
+      const created = await api('POST', '/api/enrollments', {
+        label: label.value,
+        expiresInHours: Number(hours.value),
+        profileId: profile.value || null
+      });
       result.hidden = false;
       result.replaceChildren(
         el('h2', { text: `QR para "${created.enrollment.label}"` }),
@@ -439,9 +471,10 @@ async function enrollmentView() {
     const fresh = await api('GET', '/api/enrollments');
     list.replaceChildren(fresh.enrollments.length
       ? el('table', {},
-        el('thead', {}, el('tr', {}, el('th', { text: 'Rótulo' }), el('th', { text: 'Criado' }), el('th', { text: 'Expira' }), el('th', { text: 'Estado' }), el('th', {}))),
+        el('thead', {}, el('tr', {}, el('th', { text: 'Rótulo' }), el('th', { text: 'Perfil' }), el('th', { text: 'Criado' }), el('th', { text: 'Expira' }), el('th', { text: 'Estado' }), el('th', {}))),
         el('tbody', {}, fresh.enrollments.map((item) => el('tr', {},
           el('td', { text: item.label }),
+          el('td', { text: item.profileName ?? 'Padrão' }),
           el('td', { text: formatDate(item.createdAt) }),
           el('td', { text: formatDate(item.expiresAt) }),
           el('td', {}, badge(item.status, item.status === 'used' ? 'ok' : item.status === 'active' ? 'warn' : 'bad')),
@@ -471,6 +504,7 @@ async function enrollmentView() {
       el('section', { class: 'panel' },
         el('h2', { text: 'Novo enrollment' }),
         el('label', { text: 'Rótulo (para identificar o aparelho)' }), label,
+        el('label', { text: 'Perfil de política do aparelho' }), profile,
         el('label', { text: 'Validade (horas, 1 a 168)' }), hours,
         el('div', { class: 'actions' }, create)),
       el('section', { class: 'panel' },
@@ -499,9 +533,8 @@ async function enrollmentView() {
 
 // ---- global policy --------------------------------------------------------------------------
 
-async function policyView() {
-  const saved = await api('GET', '/api/policy');
-  const p = saved.policy;
+/** Form for a complete policy. Shared by the global policy page and the profile pages. */
+function policyEditor(p) {
   const allowed = el('textarea', { class: 'mono', rows: 9, spellcheck: false }, p.allowedPackages.join('\n'));
   const toggles = {
     blockUnlistedApps: ['Bloquear todos os aplicativos fora da lista', 'Oculta do aparelho qualquer app que não esteja na lista acima (inclusive os de sistema com ícone). Recomendado.'],
@@ -520,6 +553,23 @@ async function policyView() {
   const allowlist = el('textarea', { class: 'mono', rows: 4, spellcheck: false }, p.chrome.allowlist.join('\n'));
   const incognito = el('input', { type: 'checkbox', checked: p.chrome.disableIncognito });
 
+  const panels = [
+    el('section', { class: 'panel' },
+      el('h2', { text: 'Aplicativos permitidos' }),
+      el('p', { class: 'muted small', text: 'Um nome de pacote por linha (ex.: com.android.chrome). O launcher de casa e o próprio DPC são sempre mantidos.' }),
+      allowed),
+    el('section', { class: 'panel' },
+      el('h2', { text: 'Controles' }),
+      Object.values(checkboxes).map((entry) => entry.node),
+      el('label', { text: 'Intervalo de check-in (minutos, 15 a 1440)' }), interval),
+    el('section', { class: 'panel' },
+      el('h2', { text: 'Chrome' }),
+      el('label', { text: 'Página inicial (https)' }), homepage,
+      el('label', { text: 'Bloquear URLs (um padrão por linha)' }), blocklist,
+      el('label', { text: 'Exceções (um padrão por linha)' }), allowlist,
+      el('label', { class: 'check' }, incognito, el('span', { text: 'Desabilitar modo anônimo' })))
+  ];
+
   const collect = () => ({
     allowedPackages: lines(allowed.value),
     ...Object.fromEntries(Object.entries(checkboxes).map(([key, { input }]) => [key, input.checked])),
@@ -531,26 +581,19 @@ async function policyView() {
       disableIncognito: incognito.checked
     }
   });
+  return { panels, collect };
+}
 
+async function policyView() {
+  const saved = await api('GET', '/api/policy');
+  const editor = policyEditor(saved.policy);
   setView(
     el('div', { class: 'page-head' },
       el('div', {}, el('h1', { text: 'Política global' }),
-        el('p', { class: 'muted', text: `Revisão ${saved.revision}${saved.updatedBy ? ` · alterada por ${saved.updatedBy} em ${formatDate(saved.updatedAt)}` : ' · padrão (ainda não salva)'}` }))),
+        el('p', { class: 'muted', text: `Revisão ${saved.revision}${saved.updatedBy ? ` · alterada por ${saved.updatedBy} em ${formatDate(saved.updatedAt)}` : ' · padrão (ainda não salva)'}` }),
+        el('p', { class: 'muted small', text: 'Vale para os aparelhos que não têm perfil. Para grupos com regras diferentes, crie um perfil.' }))),
     el('div', { class: 'grid' },
-      el('section', { class: 'panel' },
-        el('h2', { text: 'Aplicativos permitidos' }),
-        el('p', { class: 'muted small', text: 'Um nome de pacote por linha (ex.: com.android.chrome). O launcher de casa e o próprio DPC são sempre mantidos.' }),
-        allowed),
-      el('section', { class: 'panel' },
-        el('h2', { text: 'Controles' }),
-        Object.values(checkboxes).map((entry) => entry.node),
-        el('label', { text: 'Intervalo de check-in (minutos, 15 a 1440)' }), interval),
-      el('section', { class: 'panel' },
-        el('h2', { text: 'Chrome' }),
-        el('label', { text: 'Página inicial (https)' }), homepage,
-        el('label', { text: 'Bloquear URLs (um padrão por linha)' }), blocklist,
-        el('label', { text: 'Exceções (um padrão por linha)' }), allowlist,
-        el('label', { class: 'check' }, incognito, el('span', { text: 'Desabilitar modo anônimo' }))),
+      editor.panels,
       el('section', { class: 'panel' },
         el('h2', { text: 'Ações' }),
         el('p', { class: 'muted small', text: 'Salvar cria uma nova revisão. Cada aparelho recebe a política na próxima sincronização, a menos que tenha um override.' }),
@@ -559,13 +602,140 @@ async function policyView() {
             type: 'button',
             text: 'Salvar política global',
             onclick: guarded(async () => {
-              const updated = await api('PUT', '/api/policy', collect());
+              const updated = await api('PUT', '/api/policy', editor.collect());
               toast(`Política salva (revisão ${updated.revision}).`);
               policyView();
             })
           }))
       )
     )
+  );
+}
+
+// ---- profiles --------------------------------------------------------------------------------
+
+async function profilesView() {
+  const { profiles } = await api('GET', '/api/profiles');
+  const name = el('input', { type: 'text', maxlength: 80, placeholder: 'Ex.: Caixa, Estoque, Quiosque' });
+  const description = el('input', { type: 'text', maxlength: 300, placeholder: 'Para que serve este perfil (opcional)' });
+  const create = guarded(async () => {
+    const created = await api('POST', '/api/profiles', { name: name.value, description: description.value });
+    toast('Perfil criado como cópia da política global. Ajuste as regras abaixo.');
+    location.hash = `#/profiles/${encodeURIComponent(created.id)}`;
+  });
+  const table = el('table', {},
+    el('thead', {}, el('tr', {}, el('th', { text: 'Perfil' }), el('th', { text: 'Descrição' }), el('th', { text: 'Aparelhos' }),
+      el('th', { text: 'Apps permitidos' }), el('th', { text: 'Revisão' }), el('th', { text: 'Atualizado' }))),
+    el('tbody', {}, profiles.map((profile) => el('tr', {
+      class: 'clickable',
+      onclick: () => { location.hash = `#/profiles/${encodeURIComponent(profile.id)}`; }
+    },
+    el('td', { text: profile.name }),
+    el('td', { text: profile.description || '—' }),
+    el('td', { text: String(profile.deviceCount) }),
+    el('td', { text: String(profile.policy.allowedPackages.length) }),
+    el('td', {}, el('code', { class: 'small', text: profile.revision })),
+    el('td', { text: formatDate(profile.updatedAt) })))));
+  setView(
+    el('div', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Perfis' }),
+      el('p', { class: 'muted', text: 'Um perfil é uma política com nome (por exemplo, "Caixa" ou "Estoque") que vários aparelhos podem seguir. Aparelhos sem perfil seguem a política global.' }))),
+    el('div', { class: 'grid' },
+      el('section', { class: 'panel' },
+        el('h2', { text: 'Novo perfil' }),
+        el('label', { text: 'Nome' }), name,
+        el('label', { text: 'Descrição' }), description,
+        el('div', { class: 'actions' }, el('button', { type: 'button', text: 'Criar perfil', onclick: create }))),
+      el('section', { class: 'panel wide' }, profiles.length ? table : el('p', { class: 'muted', text: 'Nenhum perfil ainda.' }))
+    )
+  );
+}
+
+async function profileView(id) {
+  const profile = await api('GET', `/api/profiles/${encodeURIComponent(id)}`);
+  const editor = policyEditor(profile.policy);
+  const name = el('input', { type: 'text', value: profile.name, maxlength: 80 });
+  const description = el('input', { type: 'text', value: profile.description, maxlength: 300 });
+  setView(
+    el('div', { class: 'page-head' },
+      el('div', {}, el('h1', { text: profile.name }),
+        el('p', { class: 'muted', text: `${profile.deviceCount} aparelho(s) · revisão ${profile.revision}${profile.updatedBy ? ` · alterado por ${profile.updatedBy} em ${formatDate(profile.updatedAt)}` : ''}` })),
+      el('a', { href: '#/profiles', text: '← Voltar' })),
+    el('div', { class: 'grid' },
+      el('section', { class: 'panel' },
+        el('h2', { text: 'Identificação' }),
+        el('label', { text: 'Nome' }), name,
+        el('label', { text: 'Descrição' }), description),
+      editor.panels,
+      el('section', { class: 'panel' },
+        el('h2', { text: 'Ações' }),
+        el('p', { class: 'muted small', text: 'Salvar envia a nova política aos aparelhos deste perfil no próximo check-in. Para excluir, mova antes os aparelhos para outro perfil.' }),
+        el('div', { class: 'actions' },
+          el('button', {
+            type: 'button',
+            text: 'Salvar perfil',
+            onclick: guarded(async () => {
+              const updated = await api('PUT', `/api/profiles/${encodeURIComponent(id)}`, {
+                name: name.value,
+                description: description.value,
+                policy: editor.collect()
+              });
+              toast(`Perfil salvo (revisão ${updated.revision}).`);
+              profileView(id);
+            })
+          }),
+          el('button', {
+            type: 'button',
+            class: 'danger',
+            text: 'Excluir perfil',
+            onclick: guarded(async () => {
+              if (!confirm(`Excluir o perfil "${profile.name}"? Enrollments pendentes que usam este perfil serão revogados.`)) return;
+              await api('DELETE', `/api/profiles/${encodeURIComponent(id)}`);
+              toast('Perfil excluído.');
+              location.hash = '#/profiles';
+            })
+          })))
+    )
+  );
+}
+
+// ---- overview ----------------------------------------------------------------------------------
+
+async function overviewView() {
+  const summary = await api('GET', '/api/summary');
+  const tile = (label, value, href, kind = '') => el('a', { class: `tile ${kind}`.trim(), href },
+    el('strong', { text: String(value) }), el('span', { text: label }));
+  const devices = summary.recentDevices.length
+    ? el('table', {},
+      el('thead', {}, el('tr', {}, el('th', { text: 'Nome' }), el('th', { text: 'Perfil' }), el('th', { text: 'Estado' }), el('th', { text: 'Último contato' }))),
+      el('tbody', {}, summary.recentDevices.map((device) => el('tr', {
+        class: 'clickable',
+        onclick: () => { location.hash = `#/devices/${encodeURIComponent(device.id)}`; }
+      },
+      el('td', { text: device.name }),
+      el('td', { text: device.profileName ?? 'Padrão' }),
+      el('td', {}, deviceStateBadges(device)),
+      el('td', { text: formatDate(device.lastSeenAt) })))))
+    : el('p', { class: 'muted', text: 'Nenhum dispositivo ainda. Gere um QR em "Enrollment".' });
+  const activity = summary.recentActivity.length
+    ? el('table', {},
+      el('thead', {}, el('tr', {}, el('th', { text: 'Quando' }), el('th', { text: 'Quem' }), el('th', { text: 'Ação' }))),
+      el('tbody', {}, summary.recentActivity.map((entry) => el('tr', {},
+        el('td', { text: formatDate(entry.createdAt) }), el('td', { text: entry.actor }), el('td', { text: entry.action })))))
+    : el('p', { class: 'muted', text: 'Sem atividade.' });
+  setView(
+    el('div', { class: 'page-head' }, el('div', {}, el('h1', { text: 'Visão geral' }),
+      el('p', { class: 'muted', text: 'Situação da frota. Online = contato nos últimos 60 minutos.' }))),
+    el('div', { class: 'tiles' },
+      tile('Dispositivos', summary.devices, '#/devices'),
+      tile('Online', summary.online, '#/devices', 'ok'),
+      tile('Offline', summary.offline, '#/devices', summary.offline ? 'warn' : ''),
+      tile('Política pendente', summary.outOfSync, '#/devices', summary.outOfSync ? 'warn' : ''),
+      tile('Alterações locais', summary.withLocalChanges, '#/devices', summary.withLocalChanges ? 'warn' : ''),
+      tile('Perfis', summary.profiles, '#/profiles'),
+      tile('Enrollments ativos', summary.pendingEnrollments, '#/enrollment')),
+    el('div', { class: 'grid' },
+      el('section', { class: 'panel' }, el('h2', { text: 'Contatos recentes' }), devices),
+      el('section', { class: 'panel' }, el('h2', { text: 'Atividade recente' }), activity))
   );
 }
 
