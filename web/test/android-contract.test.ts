@@ -77,12 +77,47 @@ describe('provisionamento (QR) <-> ProvisioningActivity / manifesto', () => {
   });
 });
 
+describe('enroll resiliente (resposta perdida, falha ao assinar)', () => {
+  const CLAIM = 'claim-do-aparelho-0123456789';
+  const enroll = (token: string, claim?: string) =>
+    new Client().call('POST', '/api/v1/enroll', { body: { ...enrollBody(token), ...(claim ? { enrollmentClaim: claim } : {}) }, auth: false });
+
+  it('repetir o enroll com o mesmo claim devolve o mesmo aparelho com token novo', async () => {
+    const { token } = await newEnrollment('Retry');
+    const first = await enroll(token, CLAIM);
+    expect(first.status).toBe(201);
+    const again = await enroll(token, CLAIM);
+    expect(again.status).toBe(200);
+    expect(again.data.deviceId).toBe(first.data.deviceId);
+    expect(again.data.deviceToken).not.toBe(first.data.deviceToken);
+    const body = { appliedRevision: null, status: { policySource: 'server' }, installedPackages: [], commandResults: [] };
+    expect((await env.client.device('POST', '/api/v1/checkin', first.data.deviceToken, { body })).status).toBe(401);
+    expect((await env.client.device('POST', '/api/v1/checkin', again.data.deviceToken, { body })).status).toBe(200);
+  });
+
+  it('outro aparelho (claim diferente ou ausente) continua recebendo "used"', async () => {
+    const { token } = await newEnrollment('Outro');
+    expect((await enroll(token, CLAIM)).status).toBe(201);
+    expect((await enroll(token, 'outro-claim-0123456789xx')).status).toBe(403);
+    expect((await enroll(token)).status).toBe(403);
+  });
+
+  it('se a assinatura da política falhar, o token não é consumido', async () => {
+    const { token } = await newEnrollment('Falha');
+    const saved = process.env.POLICY_SIGNING_KEY;
+    process.env.POLICY_SIGNING_KEY = '';
+    expect((await enroll(token, CLAIM)).status).toBe(500);
+    process.env.POLICY_SIGNING_KEY = saved;
+    expect((await enroll(token, CLAIM)).status).toBe(201);
+  });
+});
+
 describe('enroll e check-in <-> DeviceAgent.kt', () => {
   it('o app envia no enroll/check-in exatamente os campos que o servidor entende', async () => {
     const agent = kotlin('DeviceAgent.kt');
     expect(unique(keysPut(agent))).toEqual(
       unique([
-        'enrollmentToken', 'device', 'model', 'manufacturer', 'androidVersion', 'sdkInt',
+        'enrollmentToken', 'enrollmentClaim', 'device', 'model', 'manufacturer', 'androidVersion', 'sdkInt',
         'appliedRevision', 'status', 'installedPackages', 'commandResults',
         'policySource', 'localChanges', 'kioskActive', 'deviceOwner', 'appVersion', 'batteryPercent', 'lastError'
       ])

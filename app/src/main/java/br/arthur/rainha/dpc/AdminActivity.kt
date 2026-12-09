@@ -96,6 +96,12 @@ class AdminActivity : Activity() {
                 toast("Sincronização solicitada.")
             })
         }
+        content.addView(button(if (state.isEnrolled) "Reinscrever em outro servidor ou token" else "Conectar a um servidor") {
+            showConnectDialog()
+        })
+        if (state.isEnrolled || !state.pendingEnrollmentToken.isNullOrBlank()) {
+            content.addView(button("Passar para o modo local") { confirmSwitchToLocal() })
+        }
         if (ConfigStore.source(this) == "remote" && !canEdit) {
             content.addView(text("A política deste aparelho é gerenciada pelo servidor e não pode ser alterada aqui.", 13f, bold = true))
         }
@@ -170,6 +176,72 @@ class AdminActivity : Activity() {
         }
         editable.forEach { it.isEnabled = canEdit }
         content.addView(button("Voltar ao início") { finish() })
+    }
+
+    /** Connects (or reconnects) this device to a management server with a new single-use enrollment token. */
+    private fun showConnectDialog() {
+        val state = LocalState(this)
+        val server = editText("https://painel.exemplo.com", state.serverUrl.orEmpty(), multiline = false)
+        val token = editText("Token de enrollment (do painel)", "", multiline = false).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), 0)
+            addView(text("URL do servidor (https)", 13f, bold = true))
+            addView(server)
+            addView(text("Token de enrollment", 13f, bold = true))
+            addView(token)
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Conectar ao servidor de gestão")
+            .setMessage(
+                "No painel, em Enrollment, gere um novo token (o QR contém o mesmo token). A política do servidor " +
+                    "passará a valer neste aparelho."
+            )
+            .setView(form)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Conectar", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val url = server.text.toString().trim().trimEnd('/')
+                val value = token.text.toString().trim()
+                val problem = when {
+                    !(url.startsWith("https://") || (BuildConfig.DEBUG && url.startsWith("http://"))) -> "A URL precisa usar HTTPS."
+                    value.length !in 16..256 -> "Token inválido (copie-o inteiro do painel)."
+                    else -> null
+                }
+                if (problem != null) {
+                    toast(problem)
+                    return@setOnClickListener
+                }
+                LocalState(this).beginEnrollment(url, value)
+                dialog.dismiss()
+                Sync.runNow(this)
+                toast("Conectando… a política do servidor chegará em instantes.")
+                render()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun confirmSwitchToLocal() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Passar para o modo local?")
+            .setMessage(
+                "O aparelho deixa de receber políticas e comandos do servidor e passa a ser gerenciado só por esta tela. " +
+                    "A política atual continua valendo. No painel, aposente o dispositivo se não for reconectá-lo."
+            )
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Passar para o modo local") { _, _ ->
+                Sync.cancel(this)
+                LocalState(this).disconnect()
+                ConfigStore.switchToLocal(this)
+                toast("Modo local ativado.")
+                render()
+            }
+            .show()
     }
 
     private fun managementText(state: LocalState, config: PolicyConfig): String {

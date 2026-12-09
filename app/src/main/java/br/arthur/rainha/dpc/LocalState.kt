@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /**
  * Device-side state for the management connection: enrollment identity, the policy revision last applied,
@@ -28,7 +29,45 @@ class LocalState(context: Context) {
     /** One-time token from the enrollment QR code. Cleared as soon as enrollment succeeds or is refused. */
     var pendingEnrollmentToken: String?
         get() = prefs.getString(KEY_ENROLLMENT_TOKEN, null)
-        set(value) = write { putString(KEY_ENROLLMENT_TOKEN, value) }
+        set(value) = write {
+            putString(KEY_ENROLLMENT_TOKEN, value)
+            remove(KEY_ENROLLMENT_CLAIM)
+        }
+
+    /**
+     * Random proof of possession, created once per enrollment token and sent with every enroll attempt. If the
+     * server consumed the token but the answer never arrived, the same claim lets it re-issue the device token
+     * instead of refusing with "token is used".
+     */
+    val enrollmentClaim: String
+        get() = prefs.getString(KEY_ENROLLMENT_CLAIM, null) ?: UUID.randomUUID().toString().also {
+            write { putString(KEY_ENROLLMENT_CLAIM, it) }
+        }
+
+    /** Starts (or restarts) enrollment against [serverUrl] with a new single-use [token], dropping any old identity. */
+    fun beginEnrollment(serverUrl: String, token: String) {
+        write {
+            remove(KEY_DEVICE_TOKEN)
+            remove(KEY_APPLIED_REVISION)
+            remove(KEY_LAST_ERROR)
+            putString(KEY_SERVER_URL, serverUrl)
+            putString(KEY_ENROLLMENT_TOKEN, token)
+            remove(KEY_ENROLLMENT_CLAIM)
+        }
+    }
+
+    /** Leaves server management: forgets the server identity, any pending token and queued command results. */
+    fun disconnect() {
+        write {
+            remove(KEY_DEVICE_TOKEN)
+            remove(KEY_ENROLLMENT_TOKEN)
+            remove(KEY_ENROLLMENT_CLAIM)
+            remove(KEY_APPLIED_REVISION)
+            remove(KEY_LAST_ERROR)
+            remove(KEY_LAST_CHECKIN)
+            remove(KEY_RESULTS)
+        }
+    }
 
     var appliedRevision: String?
         get() = prefs.getString(KEY_APPLIED_REVISION, null)
@@ -55,6 +94,7 @@ class LocalState(context: Context) {
         write {
             putString(KEY_DEVICE_TOKEN, deviceToken)
             remove(KEY_ENROLLMENT_TOKEN)
+            remove(KEY_ENROLLMENT_CLAIM)
         }
     }
 
@@ -102,6 +142,7 @@ class LocalState(context: Context) {
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_DEVICE_TOKEN = "device_token"
         private const val KEY_ENROLLMENT_TOKEN = "enrollment_token"
+        private const val KEY_ENROLLMENT_CLAIM = "enrollment_claim"
         private const val KEY_APPLIED_REVISION = "applied_revision"
         private const val KEY_INTERVAL = "checkin_interval"
         private const val KEY_LAST_CHECKIN = "last_checkin"
