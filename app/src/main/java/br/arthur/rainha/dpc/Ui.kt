@@ -71,7 +71,7 @@ object Ui {
     // ---- structure --------------------------------------------------------------------------------------------
 
     /** Graphite bar with the white logo and a red bottom rule; pads itself for the status bar when drawn edge-to-edge. */
-    fun header(context: Context, subtitle: String): View {
+    fun header(context: Context, subtitle: String, trailing: View? = null): View {
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -102,7 +102,8 @@ object Ui {
             typeface = regular(context)
             setTextColor(0x99FFFFFF.toInt())
         })
-        bar.addView(titles)
+        bar.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        trailing?.let { bar.addView(it) }
 
         val wrapper = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         wrapper.addView(bar)
@@ -116,6 +117,19 @@ object Ui {
         }
         return wrapper
     }
+
+    /** Round-ish icon button for the header bar (white [icon] on the graphite bar). */
+    fun headerIconButton(context: Context, icon: Int, description: String, onClick: () -> Unit): View =
+        ImageView(context).apply {
+            setImageResource(icon)
+            contentDescription = description
+            val pad = dp(context, 8)
+            setPadding(pad, pad, pad, pad)
+            background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null, GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFFFFFF.toInt()) })
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }.also { it.layoutParams = LinearLayout.LayoutParams(dp(context, 44), dp(context, 44)) }
 
     @Suppress("DEPRECATION")
     fun topInset(insets: WindowInsets): Int =

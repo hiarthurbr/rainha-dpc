@@ -95,7 +95,7 @@ O teste `test/android-contract.test.ts` roda no CI e protege o acordo entre as d
 
 ## API
 
-Painel (cookie de sessão; `x-csrf-token` nas alterações): `POST /api/auth/login|logout`, `GET /api/auth/me`, `GET|POST /api/setup`, `GET|PUT /api/policy`, `GET /api/summary`, `GET|POST /api/profiles`, `GET|PUT|DELETE /api/profiles/:id`, `GET|PUT /api/settings/dpc-release`, `GET|POST /api/enrollments`, `DELETE /api/enrollments/:id`, `GET /api/devices`, `GET|PATCH|DELETE /api/devices/:id`, `PUT /api/devices/:id/profile`, `PUT /api/devices/:id/override`, `GET|POST /api/devices/:id/commands`, `GET|POST /api/apps`, `POST /api/apps/upload`, `DELETE /api/apps/:id`, `GET /api/audit`, `GET /api/healthz`.
+Painel (cookie de sessão; `x-csrf-token` nas alterações): `POST /api/auth/login|logout`, `GET /api/auth/me`, `GET|POST /api/setup`, `GET|PUT /api/policy`, `GET /api/summary`, `GET|POST /api/profiles`, `GET|PUT|DELETE /api/profiles/:id`, `GET|PUT /api/settings/dpc-release`, `GET|POST /api/enrollments` (aceita `installAppIds`), `GET /api/packages`, `DELETE /api/enrollments/:id`, `GET /api/devices`, `GET|PATCH|DELETE /api/devices/:id`, `PUT /api/devices/:id/profile`, `PUT /api/devices/:id/override`, `GET|POST /api/devices/:id/commands`, `GET|POST /api/apps`, `POST /api/apps/upload`, `DELETE /api/apps/:id`, `GET /api/audit`, `GET /api/healthz`.
 
 Aparelhos (`Authorization: Bearer <token>`, exceto no enroll): `POST /api/v1/enroll`, `POST /api/v1/checkin`, `GET /api/v1/apks/:sha256`, `GET /api/v1/app-update/:versionCode` (APK do próprio DPC; o check-in traz `appUpdate` quando há versão nova).
 

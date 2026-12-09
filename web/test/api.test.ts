@@ -358,6 +358,24 @@ describe('catálogo de APKs e comandos', () => {
     expect((await admin.device('GET', '/api/v1/apks/nao-e-hash', deviceToken)).status).toBe(404);
   });
 
+  it('apps escolhidos no enrollment viram comandos de instalação no primeiro check-in do aparelho', async () => {
+    expect((await admin.call('POST', '/api/enrollments', { body: { label: 'x', installAppIds: ['nao-existe'] } })).status).toBe(404);
+    expect((await admin.call('POST', '/api/enrollments', { body: { label: 'x', installAppIds: 'blob' } })).status).toBe(400);
+    const created = await admin.call('POST', '/api/enrollments', { body: { label: 'Com apps', installAppIds: [blobAppId, externalAppId, blobAppId] } });
+    expect(created.status).toBe(201);
+    expect(created.data.enrollment.installAppIds).toEqual([blobAppId, externalAppId]);
+    const listed = (await admin.call('GET', '/api/enrollments')).data.enrollments.find((e: any) => e.id === created.data.enrollment.id);
+    expect(listed.installAppIds).toEqual([blobAppId, externalAppId]);
+
+    const enrolled = await admin.device('POST', '/api/v1/enroll', null, { body: { enrollmentToken: created.data.token, device: { model: 'Com apps' } } });
+    expect(enrolled.status).toBe(201);
+    const first = await admin.device('POST', '/api/v1/checkin', enrolled.data.deviceToken, { body: { status: {} } });
+    expect(first.data.commands.map((c: any) => c.type)).toEqual(['install_app', 'install_app']);
+    expect(first.data.commands.map((c: any) => c.payload.packageName).sort()).toEqual(['com.example.ext', 'com.example.pos']);
+    expect(first.data.commands[0].payload.url).toMatch(/^\/api\/v1\/apks\/[0-9a-f]{64}$/);
+    await admin.call('DELETE', `/api/devices/${enrolled.data.deviceId}`);
+  });
+
   it('o comando é entregue uma vez e o resultado volta no check-in seguinte', async () => {
     const delivered = await admin.device('POST', '/api/v1/checkin', deviceToken, { body: { status: {} } });
     expect(delivered.data.commands).toHaveLength(1);

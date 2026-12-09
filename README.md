@@ -31,6 +31,7 @@ A depuração USB fica restrita e só é liberada enquanto a tela de administra�
 
 **Gestão remota.** Pelo painel é possível:
 - inscrever aparelhos por QR code (token de uso único e validade configurável);
+- no enrollment, marcar **apps do catálogo para instalar** assim que o aparelho se inscrever (viram comandos `install_app` entregues no primeiro check-in; é assim que se instala o Chrome, que não vem garantido nos coletores RSCJA);
 - editar a política global, criar **perfis** (políticas com nome, como "Caixa" ou "Estoque") e atribuí-los a aparelhos ou ao QR de enrollment;
 - criar **overrides por aparelho** (JSON parcial sobre o perfil ou a política global, `null` volta ao valor da base);
 - registrar APKs no catálogo (envio direto ao Vercel Blob ou URL https) e **instalar/desinstalar** apps remotamente (instalação silenciosa, o aparelho é device owner);
@@ -165,3 +166,5 @@ qr-tools/generate_qr.py    QR de provisionamento offline
 - [UserManager restrictions](https://developer.android.com/reference/android/os/UserManager)
 - [PackageInstaller](https://developer.android.com/reference/android/content/pm/PackageInstaller)
 - [Google TestDPC](https://github.com/googlesamples/android-testdpc) (referência de API)
+
+> Apps liberados por padrão (política nova e modo local): `com.android.launcher3`, `com.rscja.infowedge` e `com.rscja.scanner`. Uma política global já salva não é alterada; use "Adicionar apps padrão" no editor de política.

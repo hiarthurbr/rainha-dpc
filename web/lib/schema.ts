@@ -62,6 +62,8 @@ const STATEMENTS = [
    )`,
   // Prova de posse do aparelho que usou o token: permite repetir o enroll se a resposta se perder.
   `ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS claim_hash TEXT`,
+  // Apps do catálogo que o servidor manda instalar assim que o aparelho se inscreve com este token.
+  `ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS install_app_ids JSONB NOT NULL DEFAULT '[]'::jsonb`,
   `CREATE TABLE IF NOT EXISTS apps (
      id TEXT PRIMARY KEY,
      package_name TEXT NOT NULL,

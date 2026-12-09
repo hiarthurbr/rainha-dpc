@@ -6,12 +6,10 @@ import android.app.AlertDialog
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
-import android.text.format.DateFormat
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
-import java.util.Date
 
 /** The managed HOME screen: lists only the apps the administrator allowed, and gates the admin screen by password. */
 class KioskActivity : Activity() {
@@ -35,9 +33,6 @@ class KioskActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(18), dp(16), dp(16))
         }
-        content.addView(Ui.eyebrow(this, "Rainha das Sete"))
-        content.addView(Ui.text(this, "Aplicativos", 26f, bold = true), Ui.spaced(this, 2, 2))
-        content.addView(Ui.text(this, statusLine(), 13f, muted = true), Ui.spaced(this, 0, 12))
         state.lastError?.takeIf { state.isEnrolled }?.let {
             content.addView(Ui.notice(this, "Atenção: $it"), Ui.spaced(this, 0, 12))
         }
@@ -77,25 +72,50 @@ class KioskActivity : Activity() {
             }, Ui.spaced(this, 0, 8))
         }
 
-        content.addView(Ui.button(this, "Configurações do administrador", Ui.Kind.GHOST) { requestAdminAccess() },
-            Ui.spaced(this, 12, 0).apply { height = dp(48) })
-
         val scroll = ScrollView(this).apply { isFillViewport = true }
         scroll.addView(content)
         Ui.padForNavigationBar(scroll)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(Ui.header(this, "Dispositivo gerenciado"))
+        val gear = Ui.headerIconButton(this, R.drawable.ic_settings, "Configurações e status") { showSettingsDialog() }
+        root.addView(Ui.header(this, "Dispositivo gerenciado", trailing = gear))
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
     }
 
-    private fun statusLine(): String {
+    /** Status of the management plus the actions that used to live under the header: sync and administrator settings. */
+    private fun showSettingsDialog() {
         val state = LocalState(this)
-        if (!state.isEnrolled) return "Modo local — sem servidor de gestão."
-        val checkin = state.lastCheckinAt
-        val lastContact = if (checkin > 0) DateFormat.format("dd/MM HH:mm", Date(checkin)).toString() else "nunca"
-        val error = state.lastError?.let { " · atenção: $it" }.orEmpty()
-        return "Gerenciado pelo servidor · último contato: $lastContact$error"
+        val config = ConfigStore.load(this)
+        val status = if (state.isEnrolled) ManagementStatus.describe(this, state, config)
+        else "Modo local — sem servidor de gestão.\nApp ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        body.addView(Ui.text(this, status, 14f, muted = true), Ui.spaced(this, 0, 12))
+        var dialog: AlertDialog? = null
+        if (state.isEnrolled) {
+            lateinit var syncButton: android.widget.Button
+            syncButton = Ui.button(this, "Sincronizar agora", Ui.Kind.PRIMARY) {
+                syncButton.isEnabled = false
+                syncButton.text = "Sincronizando…"
+                Sync.syncNowAsync(this) { message ->
+                    toast(message)
+                    dialog?.dismiss()
+                    render()
+                }
+            }
+            body.addView(syncButton, Ui.spaced(this, 0, 8).apply { height = dp(48) })
+        }
+        body.addView(Ui.button(this, "Configurações do administrador", Ui.Kind.GHOST) {
+            dialog?.dismiss()
+            requestAdminAccess()
+        }, Ui.spaced(this, 0, 8).apply { height = dp(48) })
+        dialog = AlertDialog.Builder(this)
+            .setTitle("Configurações")
+            .setView(body)
+            .setNegativeButton("Fechar", null)
+            .show()
     }
 
     private fun requestAdminAccess() {

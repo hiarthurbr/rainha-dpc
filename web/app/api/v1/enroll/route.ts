@@ -1,7 +1,7 @@
 import { HttpError, cleanText, json, readJson, route } from '@/lib/http';
 import { isPlainObject } from '@/lib/policy';
 import { randomToken, safeEqual, sha256Hex } from '@/lib/security';
-import { loadPolicyContext, signedEnvelopeFor } from '@/lib/service';
+import { installPayloadFor, loadPolicyContext, signedEnvelopeFor } from '@/lib/service';
 import { store } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -57,6 +57,17 @@ export const POST = route(async ({ req }) => {
       profileId: profile?.id ?? null
     });
     if (!(await tx.consumeEnrollment(enrollment.id, created.id, claimHash))) throw new HttpError(409, 'enrollment token was already used');
+    // Apps escolhidos no painel: viram comandos pendentes, entregues já no primeiro check-in do aparelho.
+    for (const appId of enrollment.installAppIds) {
+      let payload: Record<string, unknown>;
+      try {
+        payload = await installPayloadFor(tx, appId);
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) continue; // o app saiu do catálogo depois do QR
+        throw error;
+      }
+      await tx.createCommand({ deviceId: created.id, type: 'install_app', payload, createdBy: 'enrollment' });
+    }
     const signed = signedEnvelopeFor(created, await loadPolicyContext(tx));
     await tx.addAudit('device', 'device.enroll', created.id, { name, enrollment: enrollment.label, profile: profile?.name ?? null });
     return { device: created, ...signed };

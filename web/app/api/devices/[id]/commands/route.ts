@@ -1,7 +1,7 @@
 import { authAdmin } from '@/lib/auth';
 import { HttpError, json, readJson, route } from '@/lib/http';
 import { isPlainObject, ValidationError } from '@/lib/policy';
-import { COMMAND_TYPES, PACKAGE_RE } from '@/lib/service';
+import { COMMAND_TYPES, PACKAGE_RE, installPayloadFor } from '@/lib/service';
 import { store, type Store } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -12,18 +12,7 @@ async function buildCommandPayload(s: Store, body: any): Promise<Record<string, 
   const input = isPlainObject(body.payload) ? body.payload : {};
   switch (type) {
     case 'install_app': {
-      const app = await s.getApp(String(input.appId ?? ''));
-      if (!app) throw new HttpError(404, 'app not found in the catalog');
-      return {
-        appId: app.id,
-        packageName: app.packageName,
-        versionName: app.versionName,
-        versionCode: app.versionCode,
-        sha256: app.sha256,
-        size: app.size,
-        // O aparelho baixa daqui (autenticado) e o servidor entrega o arquivo ou redireciona para onde ele está.
-        url: `/api/v1/apks/${app.sha256}`
-      };
+      return installPayloadFor(s, String(input.appId ?? ''));
     }
     case 'uninstall_app': {
       const packageName = String(input.packageName ?? '');

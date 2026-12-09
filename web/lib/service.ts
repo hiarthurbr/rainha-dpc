@@ -17,6 +17,21 @@ export const ONLINE_WINDOW_MS = 60 * 60 * 1000;
 export const PACKAGE_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 export const COMMAND_TYPES = new Set(['install_app', 'uninstall_app', 'reboot', 'lock_now', 'sync', 'reset_local_password']);
 
+/** Payload do comando `install_app`: o aparelho baixa de `url` (autenticado) e confere sha256/tamanho. */
+export async function installPayloadFor(s: Store, appId: string): Promise<Record<string, unknown>> {
+  const app = await s.getApp(appId);
+  if (!app) throw new HttpError(404, 'app not found in the catalog');
+  return {
+    appId: app.id,
+    packageName: app.packageName,
+    versionName: app.versionName,
+    versionCode: app.versionCode,
+    sha256: app.sha256,
+    size: app.size,
+    url: `/api/v1/apks/${app.sha256}`
+  };
+}
+
 export type Release = { packageName: string; receiver: string; apkUrl: string; signatureChecksum: string; serverUrl: string };
 
 export const DEFAULT_RELEASE: Release = Object.freeze({

@@ -46,9 +46,12 @@ export class ValidationError extends Error {
 }
 
 /** The global default policy applied to every device that has no override. */
+/** Apps liberados por padrão: coletor RSCJA, InfoWedge e o launcher do sistema. */
+export const DEFAULT_ALLOWED_PACKAGES = ['com.android.launcher3', 'com.rscja.infowedge', 'com.rscja.scanner'] as const;
+
 export function defaultPolicy(): Policy {
   return {
-    allowedPackages: [],
+    allowedPackages: [...DEFAULT_ALLOWED_PACKAGES],
     blockUnlistedApps: true,
     kioskMode: true,
     disableStatusBar: true,

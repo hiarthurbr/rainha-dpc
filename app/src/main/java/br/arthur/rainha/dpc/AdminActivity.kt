@@ -11,8 +11,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * On-device administration screen, reachable only after the administrator password. Shows the management status
@@ -189,19 +187,10 @@ class AdminActivity : Activity() {
     /** Runs a sync right now (no WorkManager queue or backoff) and reports what happened. */
     private fun syncNow() {
         toast("Sincronizando…")
-        val appContext = applicationContext
-        Thread {
-            val message = try {
-                synchronized(Sync.LOCK) { DeviceAgent.sync(appContext) }
-                LocalState(appContext).lastError?.let { "Falhou: $it" } ?: "Sincronizado."
-            } catch (e: Exception) {
-                "Falhou: ${e.message ?: e.javaClass.simpleName}"
-            }
-            runOnUiThread {
-                toast(message)
-                render()
-            }
-        }.start()
+        Sync.syncNowAsync(this) { message ->
+            toast(message)
+            render()
+        }
     }
 
     /** Connects (or reconnects) this device to a management server with a new single-use enrollment token. */
@@ -270,20 +259,7 @@ class AdminActivity : Activity() {
             .show()
     }
 
-    private fun managementText(state: LocalState, config: PolicyConfig): String {
-        val source = if (ConfigStore.source(this) == "remote") "Gerenciado pelo servidor" else "Modo local"
-        val revision = ConfigStore.revision(this)?.let { " · revisão $it" }.orEmpty()
-        val localChanges = if (ConfigStore.hasLocalChanges(this)) " · alterações locais feitas aqui" else ""
-        val checkin = if (state.lastCheckinAt > 0) {
-            " · último contato ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(state.lastCheckinAt))}"
-        } else {
-            ""
-        }
-        val error = state.lastError?.let { "\nAtenção: $it" }.orEmpty()
-        val blocking = if (config.blockUnlistedApps) "" else "\nBloqueio de apps não listados está desativado."
-        val version = "\nApp ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
-        return "$source$revision$localChanges$checkin$version$error$blocking"
-    }
+    private fun managementText(state: LocalState, config: PolicyConfig): String = ManagementStatus.describe(this, state, config)
 
     private fun saveAndApply() {
         val config = PolicyConfig(

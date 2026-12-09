@@ -42,6 +42,21 @@ object Sync {
         manager.cancelUniqueWork(ONE_TIME_NAME)
     }
 
+    /** Syncs right now on a background thread (no WorkManager queue or backoff); [onDone] gets a message to show, on the main thread. */
+    fun syncNowAsync(context: Context, onDone: (String) -> Unit) {
+        val appContext = context.applicationContext
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        Thread {
+            val message = try {
+                synchronized(LOCK) { DeviceAgent.sync(appContext) }
+                LocalState(appContext).lastError?.let { "Falhou: $it" } ?: "Sincronizado."
+            } catch (e: Exception) {
+                "Falhou: ${e.message ?: e.javaClass.simpleName}"
+            }
+            main.post { onDone(message) }
+        }.start()
+    }
+
     fun runNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(constraints())

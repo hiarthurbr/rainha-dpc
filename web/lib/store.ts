@@ -40,6 +40,7 @@ export type Enrollment = {
   usedAt: string | null;
   deviceId: string | null;
   profileId: string | null;
+  installAppIds: string[];
   status: 'active' | 'used' | 'revoked' | 'expired';
 };
 
@@ -258,11 +259,11 @@ export class Store {
 
   // ---- enrollments --------------------------------------------------------------------------
 
-  async createEnrollment(input: { label: string; tokenHash: string; expiresAt: string; createdBy?: string | null; profileId?: string | null }): Promise<Enrollment> {
+  async createEnrollment(input: { label: string; tokenHash: string; expiresAt: string; createdBy?: string | null; profileId?: string | null; installAppIds?: string[] }): Promise<Enrollment> {
     const id = randomUUID();
     await this.run(
-      'INSERT INTO enrollments (id, label, token_hash, created_at, expires_at, created_by, profile_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-      [id, input.label, input.tokenHash, nowIso(), input.expiresAt, input.createdBy ?? null, input.profileId ?? null]
+      'INSERT INTO enrollments (id, label, token_hash, created_at, expires_at, created_by, profile_id, install_app_ids) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)',
+      [id, input.label, input.tokenHash, nowIso(), input.expiresAt, input.createdBy ?? null, input.profileId ?? null, json(input.installAppIds ?? [])]
     );
     return (await this.getEnrollment(id))!;
   }
@@ -496,6 +497,7 @@ function decodeEnrollment(row: Row | null): Enrollment | null {
     usedAt: row.used_at,
     deviceId: row.device_id,
     profileId: row.profile_id ?? null,
+    installAppIds: Array.isArray(row.install_app_ids) ? row.install_app_ids.map(String) : [],
     status
   };
 }

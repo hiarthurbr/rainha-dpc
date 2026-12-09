@@ -10,7 +10,7 @@ import org.json.JSONObject
  */
 data class PolicyConfig(
     /** Packages the administrator allows. Everything else launchable (or user-installed) is hidden when [blockUnlistedApps] is set. */
-    val allowedPackages: Set<String> = emptySet(),
+    val allowedPackages: Set<String> = DEFAULT_ALLOWED_PACKAGES,
     val blockUnlistedApps: Boolean = true,
     val kioskMode: Boolean = true,
     val disableStatusBar: Boolean = true,
@@ -133,3 +133,6 @@ object ConfigStore {
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
+
+/** Enabled out of the box: RSCJA scanner, InfoWedge and the system launcher. Mirrors DEFAULT_ALLOWED_PACKAGES in web/lib/policy.ts. */
+val DEFAULT_ALLOWED_PACKAGES: Set<String> = setOf("com.android.launcher3", "com.rscja.infowedge", "com.rscja.scanner")

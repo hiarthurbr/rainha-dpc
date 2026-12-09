@@ -30,6 +30,14 @@ export const POST = route(async ({ req }) => {
     profile = await s.getProfile(String(body.profileId));
     if (!profile) throw new HttpError(404, 'profile not found');
   }
+  let installAppIds: string[] = [];
+  if (body.installAppIds !== undefined && body.installAppIds !== null) {
+    if (!Array.isArray(body.installAppIds) || body.installAppIds.length > 30) throw new ValidationError(['installAppIds must be a list with at most 30 apps']);
+    installAppIds = [...new Set<string>(body.installAppIds.map((id: unknown) => String(id)))];
+    for (const appId of installAppIds) {
+      if (!(await s.getApp(appId))) throw new HttpError(404, 'app not found in the catalog');
+    }
+  }
   const release = await currentRelease(s, requestOrigin(req));
   assertReleaseComplete(release);
   const token = randomToken(24);
@@ -38,9 +46,10 @@ export const POST = route(async ({ req }) => {
     tokenHash: sha256Hex(token),
     expiresAt: new Date(Date.now() + hours * 3600e3).toISOString(),
     createdBy: admin.username,
-    profileId: profile?.id ?? null
+    profileId: profile?.id ?? null,
+    installAppIds
   });
-  await s.addAudit(admin.username, 'enrollment.create', enrollment.id, { label, profile: profile?.name ?? null });
+  await s.addAudit(admin.username, 'enrollment.create', enrollment.id, { label, profile: profile?.name ?? null, installApps: installAppIds.length });
   const qr = await provisioningFor(release, token);
   // O token só aparece aqui; o servidor guarda apenas o hash.
   return json({ enrollment: { ...enrollment, profileName: profile?.name ?? null }, token, provisioning: qr.payload, qrDataUrl: qr.qrDataUrl }, 201);

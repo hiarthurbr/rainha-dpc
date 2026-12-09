@@ -1,7 +1,14 @@
 'use client';
 
 import type { PolicyForm } from '@/lib/policy-form';
-import { Muted, Panel, TextAreaInput, TextInput, Toggle } from '@/components/ui';
+import { ActionButton, Muted, Panel, TextAreaInput, TextInput, Toggle } from '@/components/ui';
+import { lines, useLoad } from '@/lib/client';
+
+type Suggestions = {
+  defaults: string[];
+  catalog: Array<{ packageName: string; label: string }>;
+  seen: Array<{ packageName: string; devices: number }>;
+};
 
 const TOGGLES: Array<[keyof PolicyForm & string, string, string]> = [
   ['blockUnlistedApps', 'Bloquear todos os aplicativos fora da lista', 'Oculta do aparelho qualquer app que não esteja na lista acima (inclusive os de sistema com ícone). Recomendado.'],
@@ -15,11 +22,37 @@ const TOGGLES: Array<[keyof PolicyForm & string, string, string]> = [
 /** Formulário de uma política completa. Usado pela política global e pelas páginas de perfil. */
 export function PolicyEditor({ form, onChange }: { form: PolicyForm; onChange: (next: PolicyForm) => void }) {
   const set = <K extends keyof PolicyForm>(key: K, value: PolicyForm[K]) => onChange({ ...form, [key]: value });
+  const suggestions = useLoad<Suggestions>('/api/packages').data;
+  const current = new Set(lines(form.allowed));
+  const addPackages = (packages: string[]) => set('allowed', [...new Set([...lines(form.allowed), ...packages])].sort().join('\n'));
+  const options = new Map<string, string>();
+  for (const packageName of suggestions?.defaults ?? []) options.set(packageName, packageName);
+  for (const app of suggestions?.catalog ?? []) options.set(app.packageName, `${app.label} (${app.packageName})`);
+  for (const app of suggestions?.seen ?? []) if (!options.has(app.packageName)) options.set(app.packageName, app.packageName);
+  const missingDefaults = (suggestions?.defaults ?? []).filter((packageName) => !current.has(packageName));
   return (
     <>
       <Panel title="Aplicativos permitidos">
-        <Muted>Um nome de pacote por linha (ex.: com.android.chrome). O launcher de casa e o próprio DPC são sempre mantidos.</Muted>
+        <Muted>Um nome de pacote por linha (ex.: com.android.chrome — o Chrome só aparece se estiver instalado no aparelho; suba o APK dele em Aplicativos e instale pelo enrollment). O launcher de casa e o próprio DPC são sempre mantidos.</Muted>
         <TextAreaInput label="Pacotes permitidos" mono rows={9} value={form.allowed} onChange={(value) => set('allowed', value)} />
+        <div className="flex flex-wrap items-center gap-2">
+          <ActionButton size="sm" variant="secondary" isDisabled={!missingDefaults.length} onAction={() => addPackages(suggestions?.defaults ?? [])}>
+            Adicionar apps padrão
+          </ActionButton>
+          <span className="text-xs text-muted">com.android.launcher3, com.rscja.infowedge, com.rscja.scanner</span>
+        </div>
+        {options.size ? (
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-medium">Sugestões (apps do catálogo e instalados nos aparelhos)</span>
+            <div className="flex flex-wrap gap-2">
+              {[...options].filter(([packageName]) => !current.has(packageName)).map(([packageName, label]) => (
+                <ActionButton key={packageName} size="sm" variant="ghost" onAction={() => addPackages([packageName])}>
+                  + {label}
+                </ActionButton>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </Panel>
       <Panel title="Controles">
         {TOGGLES.map(([key, title, help]) => (
