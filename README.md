@@ -69,6 +69,10 @@ O workflow `Build Android APK` compila, assina e publica uma release do GitHub a
 | Variável | `DPC_SERVER_URL` | URL HTTPS padrão do painel na Vercel (opcional; o QR também informa) |
 | Segredo | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Keystore de release (mantenha-a sempre a mesma: atualizações exigem a mesma assinatura) |
 
+### Identidade visual do app
+
+As telas do aparelho (início do quiosque, administração local e provisionamento) seguem o painel: Inter (`res/font`, licença OFL em `app/third_party/Inter-OFL.txt`), vermelho `#d40d17` sobre grafite `#0d181d`, cartões claros com borda fina e botões em caixa-alta. Os componentes ficam em `Ui.kt` e as cores em `res/values/colors.xml`. A logo (`res/drawable/logo_white.xml`) e o ícone do app (coroa vermelha sobre grafite, adaptativo em `res/mipmap-anydpi-v26` e PNGs para Android 7) foram convertidos de `web/public/brand/*.svg`.
+
 ### Atualização automática do app
 
 Cada build recebe `versionCode = número da execução da CI` (`DPC_VERSION_CODE`) e a release traz, nas notas, uma linha

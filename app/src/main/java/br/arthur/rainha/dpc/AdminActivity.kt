@@ -1,9 +1,7 @@
 package br.arthur.rainha.dpc
 
 import android.app.Activity
-import android.graphics.Typeface
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -76,107 +74,117 @@ class AdminActivity : Activity() {
         val state = LocalState(this)
         val canEdit = ConfigStore.canEditLocally(this, config)
 
-        val scroll = ScrollView(this)
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(22), dp(20), dp(28))
+            setPadding(dp(16), dp(18), dp(16), dp(28))
         }
+        val scroll = ScrollView(this).apply { isFillViewport = true }
         scroll.addView(content)
-        setContentView(scroll)
+        Ui.padForNavigationBar(scroll)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(Ui.header(this, "Administração do aparelho"))
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
         editable.clear()
         appChecks.clear()
 
-        content.addView(text("Configurações do dispositivo", 25f, bold = true))
+        content.addView(Ui.eyebrow(this, "Rainha das Sete"))
+        content.addView(text("Configurações do dispositivo", 24f, bold = true), spaced(2, 12))
 
-        content.addView(section("Gerenciamento"))
-        content.addView(text(managementText(state, config), 14f))
+        val management = card(content, "Gerenciamento")
+        management.addView(text(managementText(state, config), 14f, muted = true))
         if (state.isEnrolled) {
-            content.addView(button("Sincronizar agora") { syncNow() })
+            management.addView(button("Sincronizar agora", Ui.Kind.PRIMARY) { syncNow() })
         }
-        content.addView(button("Configurar Wi-Fi") {
+        management.addView(button("Configurar Wi-Fi") {
             startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
         })
-        content.addView(button(if (state.isEnrolled) "Reinscrever em outro servidor ou token" else "Conectar a um servidor") {
+        management.addView(button(if (state.isEnrolled) "Reinscrever em outro servidor ou token" else "Conectar a um servidor") {
             showConnectDialog()
         })
         if (state.isEnrolled || !state.pendingEnrollmentToken.isNullOrBlank()) {
-            content.addView(button("Passar para o modo local") { confirmSwitchToLocal() })
+            management.addView(button("Passar para o modo local", Ui.Kind.GHOST) { confirmSwitchToLocal() })
         }
         if (ConfigStore.source(this) == "remote" && !canEdit) {
-            content.addView(text("A política deste aparelho é gerenciada pelo servidor e não pode ser alterada aqui.", 13f, bold = true))
+            management.addView(spacerNotice("A política deste aparelho é gerenciada pelo servidor e não pode ser alterada aqui."))
         }
 
-        content.addView(section("Aplicativos permitidos"))
-        content.addView(text(
+        val apps = card(content, "Aplicativos permitidos")
+        apps.addView(text(
             "Somente os aplicativos marcados ficam disponíveis. Os demais são ocultados do aparelho. " +
                 "O launcher ${PolicyEngine.KVAESITSO_PACKAGE} e este administrador são sempre mantidos.",
-            13f
+            13f, muted = true
         ))
         blockUnlisted = checkbox("Bloquear todos os aplicativos não listados", config.blockUnlistedApps)
-        content.addView(blockUnlisted)
+        apps.addView(blockUnlisted)
         InstalledApps.launchableApps(this).forEach { info ->
             val packageName = info.activityInfo.packageName
             if (packageName == PolicyEngine.KVAESITSO_PACKAGE) return@forEach
-            val check = CheckBox(this).apply {
-                text = "${info.loadLabel(packageManager)}  ($packageName)"
-                isChecked = config.allowedPackages.contains(packageName)
-                textSize = 14f
-            }
+            val check = checkbox("${info.loadLabel(packageManager)}  ($packageName)", config.allowedPackages.contains(packageName))
             appChecks[packageName] = check
-            content.addView(check)
+            apps.addView(check)
             editable += check
         }
         editable += blockUnlisted
 
-        content.addView(section("Chrome"))
+        val chrome = card(content, "Chrome")
         homepage = editText("https://portal.exemplo.com", config.chromeHomepage, multiline = false).also {
-            content.addView(text("Página inicial", 13f, bold = true))
-            content.addView(it)
+            chrome.addView(text("Página inicial", 13f, bold = true))
+            chrome.addView(it)
         }
         blocklist = editText("Um padrão por linha", config.chromeBlocklist.joinToString("\n"), multiline = true).also {
-            content.addView(text("URLs bloqueadas", 13f, bold = true))
-            content.addView(it)
+            chrome.addView(text("URLs bloqueadas", 13f, bold = true))
+            chrome.addView(it)
         }
         allowlist = editText("Um padrão por linha", config.chromeAllowlist.joinToString("\n"), multiline = true).also {
-            content.addView(text("Exceções", 13f, bold = true))
-            content.addView(it)
+            chrome.addView(text("Exceções", 13f, bold = true))
+            chrome.addView(it)
         }
         incognito = checkbox("Desabilitar modo anônimo", config.disableChromeIncognito)
-        content.addView(incognito)
+        chrome.addView(incognito)
         editable += listOf(homepage, blocklist, allowlist, incognito)
 
-        content.addView(section("Bloqueios do dispositivo"))
+        val locks = card(content, "Bloqueios do dispositivo")
         kiosk = checkbox("Modo quiosque (apenas o app permitido em primeiro plano)", config.kioskMode)
         statusBar = checkbox("Desabilitar barra de status e notificações", config.disableStatusBar)
         restrictSettings = checkbox("Bloquear configurações críticas (reset de fábrica, modo de segurança, contas, data/hora)", config.restrictSystemSettings)
-        content.addView(kiosk)
-        content.addView(statusBar)
-        content.addView(restrictSettings)
+        locks.addView(kiosk)
+        locks.addView(statusBar)
+        locks.addView(restrictSettings)
         editable += listOf(kiosk, statusBar, restrictSettings)
-        content.addView(text(
+        locks.addView(text(
             "Reset de fábrica, modo de segurança, novos usuários, desinstalação e alterações de contas ficam bloqueados " +
                 "quando as configurações críticas estão ativas. A depuração USB só é liberada enquanto esta tela está aberta.",
-            12f
+            12f, muted = true
         ))
 
-        content.addView(section("Senha de administrador"))
-        content.addView(text(
+        val password = card(content, "Senha de administrador")
+        password.addView(text(
             "Esta senha protege o acesso a esta tela. Use letras e números; símbolos deixam a senha mais forte.",
-            13f
+            13f, muted = true
         ))
-        content.addView(button("Alterar senha") {
+        password.addView(button("Alterar senha") {
             AdminAccess.change(this) { render() }
         })
 
-        saveButton = button("Salvar e aplicar") { saveAndApply() }.also {
-            content.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply {
-                topMargin = dp(22)
-            })
+        saveButton = button("Salvar e aplicar", Ui.Kind.PRIMARY) { saveAndApply() }.also {
+            content.addView(it)
             it.isEnabled = canEdit
+            it.alpha = if (canEdit) 1f else 0.5f
         }
         editable.forEach { it.isEnabled = canEdit }
-        content.addView(button("Voltar ao início") { finish() })
+        content.addView(button("Voltar ao início", Ui.Kind.GHOST) { finish() })
     }
+
+    /** One white card per section, titled with the panel-style red eyebrow, appended to [content]. */
+    private fun card(content: LinearLayout, title: String): LinearLayout =
+        Ui.card(this, title).also { content.addView(it, spaced(0, 12)) }
+
+    private fun spacerNotice(message: String) = Ui.notice(this, message).apply {
+        layoutParams = spaced(10, 0)
+    }
+
+    private fun spaced(top: Int, bottom: Int) = Ui.spaced(this, top, bottom)
 
     /** Runs a sync right now (no WorkManager queue or backoff) and reports what happened. */
     private fun syncNow() {
@@ -316,53 +324,20 @@ class AdminActivity : Activity() {
     private fun parseLines(value: String): List<String> = value
         .lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
 
-    private fun editText(hintText: String, value: String, multiline: Boolean): EditText = EditText(this).apply {
-        hint = hintText
-        setText(value)
-        textSize = 14f
-        setPadding(dp(10), dp(8), dp(10), dp(8))
-        if (multiline) {
-            minLines = 2
-            maxLines = 6
-            gravity = Gravity.TOP
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        } else {
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        }
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = dp(8)
-        }
-    }
+    private fun editText(hintText: String, value: String, multiline: Boolean): EditText =
+        Ui.editText(this, hintText, value, multiline)
 
-    private fun checkbox(label: String, checked: Boolean) = CheckBox(this).apply {
-        text = label
-        isChecked = checked
-        textSize = 14f
-    }
+    private fun checkbox(label: String, checked: Boolean) = Ui.checkbox(this, label, checked)
 
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
-        text = label
-        setOnClickListener { onClick() }
-    }
+    private fun button(label: String, kind: Ui.Kind = Ui.Kind.SECONDARY, onClick: () -> Unit) = Ui.button(this, label, kind, onClick)
 
-    private fun section(label: String) = TextView(this).apply {
-        text = label
-        textSize = 18f
-        setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, dp(22), 0, dp(6))
-    }
+    private fun text(value: String, size: Float, bold: Boolean = false, muted: Boolean = false) =
+        Ui.text(this, value, size, bold, muted).apply { setPadding(0, dp(5), 0, dp(5)) }
 
-    private fun text(value: String, size: Float, bold: Boolean = false) = TextView(this).apply {
-        text = value
-        textSize = size
-        if (bold) setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, dp(5), 0, dp(5))
-    }
-
-    private fun messageView(message: String) = TextView(this).apply {
-        text = message
-        textSize = 18f
-        setPadding(dp(24), dp(36), dp(24), dp(36))
+    private fun messageView(message: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(Ui.header(this@AdminActivity, "Administração do aparelho"))
+        addView(Ui.text(this@AdminActivity, message, 18f).apply { setPadding(dp(24), dp(36), dp(24), dp(36)) })
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

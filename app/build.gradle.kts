@@ -62,4 +62,6 @@ android {
 
 dependencies {
     implementation("androidx.work:work-runtime:2.9.1")
+    // Font loading (ResourcesCompat) for API 24-25; already pulled in by WorkManager, declared because Ui.kt uses it directly.
+    implementation("androidx.core:core:1.13.1")
 }

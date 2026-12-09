@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
-import android.widget.TextView
 
 /**
  * Handles QR / Setup Wizard provisioning (Android 7+ legacy action and Android 10+ compliance flow).
@@ -16,10 +15,12 @@ import android.widget.TextView
 class ProvisioningActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(TextView(this).apply {
-            text = "Aplicando política do dispositivo…"
-            textSize = 18f
-            setPadding(32, 40, 32, 40)
+        setContentView(android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            addView(Ui.header(this@ProvisioningActivity, "Configuração do aparelho"))
+            addView(Ui.text(this@ProvisioningActivity, "Aplicando política do dispositivo…", 18f).apply {
+                setPadding(Ui.dp(context, 24), Ui.dp(context, 36), Ui.dp(context, 24), Ui.dp(context, 36))
+            })
         })
         storeEnrollmentExtras()
 

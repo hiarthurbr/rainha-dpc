@@ -7,12 +7,9 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
-import android.view.Gravity
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import java.util.Date
 
@@ -33,26 +30,22 @@ class KioskActivity : Activity() {
 
     private fun render() {
         val config = ConfigStore.load(this)
-        val root = LinearLayout(this).apply {
+        val state = LocalState(this)
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(26), dp(20), dp(20))
+            setPadding(dp(16), dp(18), dp(16), dp(16))
         }
-        root.addView(TextView(this).apply {
-            text = "Aplicativos"
-            textSize = 26f
-            setPadding(0, 0, 0, dp(4))
-        })
-        root.addView(TextView(this).apply {
-            text = statusLine()
-            textSize = 13f
-            setPadding(0, 0, 0, dp(12))
-        })
+        content.addView(Ui.eyebrow(this, "Rainha das Sete"))
+        content.addView(Ui.text(this, "Aplicativos", 26f, bold = true), Ui.spaced(this, 2, 2))
+        content.addView(Ui.text(this, statusLine(), 13f, muted = true), Ui.spaced(this, 0, 12))
+        state.lastError?.takeIf { state.isEnrolled }?.let {
+            content.addView(Ui.notice(this, "Atenção: $it"), Ui.spaced(this, 0, 12))
+        }
 
         if (!PolicyEngine.isDeviceOwner(this)) {
-            root.addView(TextView(this).apply {
-                text = "Este aparelho ainda não é gerenciado (device owner). Faça o provisionamento com o QR code gerado pelo painel."
-                textSize = 15f
-            })
+            content.addView(Ui.notice(this,
+                "Este aparelho ainda não é gerenciado (device owner). Faça o provisionamento com o QR code gerado pelo painel."
+            ), Ui.spaced(this, 0, 12))
         }
 
         val available = InstalledApps.launchableApps(this).filter {
@@ -60,48 +53,40 @@ class KioskActivity : Activity() {
             packageName != PolicyEngine.KVAESITSO_PACKAGE && config.allowedPackages.contains(packageName)
         }
         if (available.isEmpty()) {
-            root.addView(TextView(this).apply {
-                text = "Nenhum aplicativo liberado. O administrador precisa permitir aplicativos na política do dispositivo."
-                textSize = 15f
-                setPadding(0, dp(16), 0, dp(16))
-            })
+            content.addView(Ui.card(this).apply {
+                addView(Ui.text(this@KioskActivity,
+                    "Nenhum aplicativo liberado. O administrador precisa permitir aplicativos na política do dispositivo.",
+                    15f, muted = true))
+            }, Ui.spaced(this, 0, 12))
         }
 
         available.forEach { info ->
             val packageName = info.activityInfo.packageName
-            val appButton = Button(this).apply {
-                text = "${info.loadLabel(packageManager)}\n$packageName"
-                textSize = 14f
-                gravity = Gravity.CENTER_VERTICAL or Gravity.START
-                setOnClickListener {
-                    val launch = packageManager.getLaunchIntentForPackage(packageName)
-                    if (launch == null) {
-                        toast("Não há tela inicial para $packageName")
-                    } else {
-                        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        try {
-                            startActivity(launch)
-                        } catch (e: Exception) {
-                            toast("Não foi possível abrir o app: ${e.message}")
-                        }
+            content.addView(Ui.appRow(this, info.loadIcon(packageManager), info.loadLabel(packageManager).toString(), packageName) {
+                val launch = packageManager.getLaunchIntentForPackage(packageName)
+                if (launch == null) {
+                    toast("Não há tela inicial para $packageName")
+                } else {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        startActivity(launch)
+                    } catch (e: Exception) {
+                        toast("Não foi possível abrir o app: ${e.message}")
                     }
                 }
-            }
-            root.addView(appButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(64)).apply {
-                bottomMargin = dp(8)
-            })
+            }, Ui.spaced(this, 0, 8))
         }
 
-        val spacer = TextView(this)
-        root.addView(spacer, LinearLayout.LayoutParams(1, 0, 1f))
-        root.addView(Button(this).apply {
-            text = "Configurações do administrador"
-            setOnClickListener { requestAdminAccess() }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)))
+        content.addView(Ui.button(this, "Configurações do administrador", Ui.Kind.GHOST) { requestAdminAccess() },
+            Ui.spaced(this, 12, 0).apply { height = dp(48) })
 
-        val scroll = ScrollView(this)
-        scroll.addView(root)
-        setContentView(scroll)
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        scroll.addView(content)
+        Ui.padForNavigationBar(scroll)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(Ui.header(this, "Dispositivo gerenciado"))
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(root)
     }
 
     private fun statusLine(): String {
