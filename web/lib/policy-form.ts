@@ -9,6 +9,7 @@ export type PolicyForm = {
   disableStatusBar: boolean;
   restrictSystemSettings: boolean;
   allowLocalChanges: boolean;
+  autoUpdateApp: boolean;
   interval: string;
   homepage: string;
   blocklist: string;
@@ -24,6 +25,7 @@ export function toForm(policy: Policy): PolicyForm {
     disableStatusBar: policy.disableStatusBar,
     restrictSystemSettings: policy.restrictSystemSettings,
     allowLocalChanges: policy.allowLocalChanges,
+    autoUpdateApp: policy.autoUpdateApp,
     interval: String(policy.checkinIntervalMinutes),
     homepage: policy.chrome.homepage,
     blocklist: policy.chrome.blocklist.join('\n'),
@@ -40,6 +42,7 @@ export function fromForm(form: PolicyForm): Policy {
     disableStatusBar: form.disableStatusBar,
     restrictSystemSettings: form.restrictSystemSettings,
     allowLocalChanges: form.allowLocalChanges,
+    autoUpdateApp: form.autoUpdateApp,
     checkinIntervalMinutes: Number(form.interval),
     chrome: {
       homepage: form.homepage.trim(),

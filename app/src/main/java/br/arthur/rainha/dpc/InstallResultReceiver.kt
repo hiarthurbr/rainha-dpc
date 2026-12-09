@@ -24,6 +24,12 @@ class InstallResultReceiver : BroadcastReceiver() {
 
         val succeeded = status == PackageInstaller.STATUS_SUCCESS
         val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+        if (commandId == SelfUpdater.COMMAND_ID) {
+            // Not a server command: a failure is shown in the admin screen and reported in the next check-in's status.
+            if (!succeeded) LocalState(context).lastError = "Atualização do app falhou (código $status): $detail"
+            Sync.runNow(context)
+            return
+        }
         val message = if (succeeded) "Concluído" else "Falhou (código $status): $detail"
         LocalState(context).addResult(commandId, succeeded, message)
         // Report promptly, and re-apply the policy so a newly installed app is hidden right away if needed.

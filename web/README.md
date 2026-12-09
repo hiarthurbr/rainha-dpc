@@ -33,6 +33,7 @@ Aplicação **Next.js 16** (App Router) que reúne o painel de administração, 
    | `BLOB_ACCESS` | não | `private` (padrão) ou `public`: o tipo do Blob store. Se o store foi criado como público, defina `public`; do contrário o envio de APK falha com 400. |
    | `PUBLIC_URL` | não | Endereço público HTTPS do painel, gravado no QR. Se ficar vazio, usa o domínio de produção da Vercel. |
    | `DPC_APK_URL`, `DPC_APK_CHECKSUM` | não | Valores padrão da release do DPC (também editáveis na página *Enrollment*). |
+   | `DPC_UPDATE_REPO` | não | Repositório GitHub (`dono/repo`) cujas releases trazem o APK do DPC; padrão `hiarthurbr/rainha-dpc`. Use `off` para desligar a atualização automática do app. Repositório público; para elevar o limite da API do GitHub, defina também `DPC_UPDATE_GITHUB_TOKEN` (token sem permissões). |
    | `SESSION_HOURS` | não | Validade da sessão do painel (1 a 72 h, padrão 8). |
    | `MAX_APK_BYTES` | não | Tamanho máximo de APK (padrão 300 MiB). |
 
@@ -96,7 +97,7 @@ O teste `test/android-contract.test.ts` roda no CI e protege o acordo entre as d
 
 Painel (cookie de sessão; `x-csrf-token` nas alterações): `POST /api/auth/login|logout`, `GET /api/auth/me`, `GET|POST /api/setup`, `GET|PUT /api/policy`, `GET /api/summary`, `GET|POST /api/profiles`, `GET|PUT|DELETE /api/profiles/:id`, `GET|PUT /api/settings/dpc-release`, `GET|POST /api/enrollments`, `DELETE /api/enrollments/:id`, `GET /api/devices`, `GET|PATCH|DELETE /api/devices/:id`, `PUT /api/devices/:id/profile`, `PUT /api/devices/:id/override`, `GET|POST /api/devices/:id/commands`, `GET|POST /api/apps`, `POST /api/apps/upload`, `DELETE /api/apps/:id`, `GET /api/audit`, `GET /api/healthz`.
 
-Aparelhos (`Authorization: Bearer <token>`, exceto no enroll): `POST /api/v1/enroll`, `POST /api/v1/checkin`, `GET /api/v1/apks/:sha256`.
+Aparelhos (`Authorization: Bearer <token>`, exceto no enroll): `POST /api/v1/enroll`, `POST /api/v1/checkin`, `GET /api/v1/apks/:sha256`, `GET /api/v1/app-update/:versionCode` (APK do próprio DPC; o check-in traz `appUpdate` quando há versão nova).
 
 Tipos de comando: `install_app`, `uninstall_app`, `reboot`, `lock_now`, `sync`, `reset_local_password`. Um comando fica `pending` até o próximo check-in, vira `sent` quando entregue e `succeeded`/`failed` quando o aparelho informa o resultado; comandos `sent` sem resultado após 10 minutos são entregues de novo.
 

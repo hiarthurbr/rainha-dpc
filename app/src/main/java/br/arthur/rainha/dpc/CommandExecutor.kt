@@ -75,10 +75,14 @@ object CommandExecutor {
     }
 
     /** Silent install: allowed because this app is the device owner. The result arrives via the broadcast. */
-    private fun installApk(context: Context, apk: File, commandId: String, packageName: String) {
+    internal fun installApk(context: Context, apk: File, commandId: String, packageName: String) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            .apply { setAppPackageName(packageName) }
+            .apply {
+                setAppPackageName(packageName)
+                // The device owner needs no confirmation; say so, so newer Android versions never ask for one.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
         val sessionId = installer.createSession(params)
         try {
             installer.openSession(sessionId).use { session ->

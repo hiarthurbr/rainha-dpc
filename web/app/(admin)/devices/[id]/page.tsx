@@ -150,7 +150,7 @@ export default function DevicePage() {
             <dt>Alterações locais</dt><dd>{status.localChanges ? 'sim' : 'não'}</dd>
             <dt>Modo quiosque</dt><dd>{status.kioskActive ? 'ativo' : 'inativo'}</dd>
             <dt>Bateria</dt><dd>{status.batteryPercent === undefined ? '—' : `${status.batteryPercent}%`}</dd>
-            <dt>Versão do DPC</dt><dd>{status.appVersion ?? '—'}</dd>
+            <dt>Versão do DPC</dt><dd>{status.appVersion ?? '—'}{status.appVersionCode ? ` (build ${status.appVersionCode})` : ''}</dd>
             <dt>Erro</dt><dd>{status.lastError ?? 'nenhum'}</dd>
           </dl>
         </Panel>

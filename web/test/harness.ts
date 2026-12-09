@@ -31,7 +31,8 @@ const ROUTES: Array<[string, () => Promise<RouteModule>]> = [
   ['/api/healthz', () => import('@/app/api/healthz/route') as any],
   ['/api/v1/enroll', () => import('@/app/api/v1/enroll/route') as any],
   ['/api/v1/checkin', () => import('@/app/api/v1/checkin/route') as any],
-  ['/api/v1/apks/:sha256', () => import('@/app/api/v1/apks/[sha256]/route') as any]
+  ['/api/v1/apks/:sha256', () => import('@/app/api/v1/apks/[sha256]/route') as any],
+  ['/api/v1/app-update/:versionCode', () => import('@/app/api/v1/app-update/[versionCode]/route') as any]
 ];
 
 function matchRoute(pathname: string) {

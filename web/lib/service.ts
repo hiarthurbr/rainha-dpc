@@ -136,6 +136,9 @@ export function sanitizeStatus(status: unknown): Record<string, unknown> {
   if (typeof status.kioskActive === 'boolean') out.kioskActive = status.kioskActive;
   if (typeof status.deviceOwner === 'boolean') out.deviceOwner = status.deviceOwner;
   if (typeof status.appVersion === 'string') out.appVersion = status.appVersion.slice(0, 40);
+  if (Number.isInteger(status.appVersionCode) && status.appVersionCode > 0 && status.appVersionCode <= 2_000_000_000) {
+    out.appVersionCode = status.appVersionCode;
+  }
   if (typeof status.lastError === 'string') out.lastError = status.lastError.slice(0, 500);
   if (Number.isInteger(status.batteryPercent) && status.batteryPercent >= 0 && status.batteryPercent <= 100) {
     out.batteryPercent = status.batteryPercent;

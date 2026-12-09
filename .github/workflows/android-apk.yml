@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# Builds of one branch run one after the other, so releases are published in commit order.
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: Build and release APK
@@ -58,6 +63,10 @@ jobs:
           # refuses remote policies (local-only use still works). See web/README.md.
           DPC_POLICY_PUBLIC_KEY: ${{ vars.DPC_POLICY_PUBLIC_KEY }}
           DPC_SERVER_URL: ${{ vars.DPC_SERVER_URL }}
+          # Every build gets a higher version code than the one before: this is what lets devices tell that a newer
+          # APK exists, and what Android requires to accept it as an update.
+          DPC_VERSION_CODE: ${{ github.run_number }}
+          DPC_VERSION_NAME: 0.2.${{ github.run_number }}
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Sign release APK
@@ -120,16 +129,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CERTIFICATE_DIGEST: ${{ steps.certificate.outputs.digest }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
           set -euo pipefail
 
           release_tag="build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           release_title="Rainha DPC build ${GITHUB_RUN_NUMBER}"
-          printf -v release_notes '## Rainha DPC release APK\n\nAndroid provisioning certificate SHA-256 checksum (URL-safe Base64):\n\n`%s`\n\nBuilt from commit `%s` by workflow run %s.\n' \
-            "$CERTIFICATE_DIGEST" "$GITHUB_SHA" "$GITHUB_RUN_ID"
+
+          # Metadata the management server reads (see web/lib/appupdate.ts) to offer this build to devices.
+          apk_sha256="$(sha256sum dist/app-release.apk | cut -d' ' -f1)"
+          apk_size="$(stat -c %s dist/app-release.apk)"
+          update_meta="$(printf '{"versionCode":%s,"versionName":"0.2.%s","sha256":"%s","size":%s}' \
+            "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_NUMBER" "$apk_sha256" "$apk_size")"
+
+          printf -v release_notes '## Rainha DPC release APK\n\nAndroid provisioning certificate SHA-256 checksum (URL-safe Base64):\n\n`%s`\n\nBuilt from commit `%s` by workflow run %s.\n\n<!-- rainha-dpc-update %s -->\n' \
+            "$CERTIFICATE_DIGEST" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$update_meta"
+
+          # Only builds of the default branch are offered to devices; other branches publish pre-releases, which
+          # the server ignores.
+          if [[ "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]; then
+            channel_flag="--latest"
+          else
+            channel_flag="--prerelease"
+          fi
 
           gh release create "$release_tag" dist/app-release.apk \
             --target "$GITHUB_SHA" \
             --title "$release_title" \
-            --notes "$release_notes"
+            --notes "$release_notes" \
+            "$channel_flag"

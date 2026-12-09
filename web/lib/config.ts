@@ -32,6 +32,14 @@ export const config = {
     return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
   },
   /**
+   * Repositório GitHub (owner/repo) cujas releases trazem o APK do DPC; o servidor anuncia aos aparelhos a release
+   * mais recente (a mais nova que não seja pré-lançamento). "off" desliga a atualização automática do app.
+   */
+  get updateRepo(): string {
+    const value = (process.env.DPC_UPDATE_REPO ?? 'hiarthurbr/rainha-dpc').trim();
+    return /^[\w.-]+\/[\w.-]+$/.test(value) ? value : '';
+  },
+  /**
    * URL pública HTTPS do painel, gravada nos QR codes. Ordem: PUBLIC_URL, domínio de produção da Vercel
    * (VERCEL_PROJECT_PRODUCTION_URL, definido automaticamente). Vazio se nenhum existir.
    */

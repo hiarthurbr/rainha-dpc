@@ -387,6 +387,117 @@ describe('catálogo de APKs e comandos', () => {
   });
 });
 
+describe('atualização automática do DPC', () => {
+  const REPO = 'hiarthurbr/rainha-dpc';
+  const apkSha = 'ab'.repeat(32);
+  const releaseJson = (code: number, overrides: Record<string, unknown> = {}) => ({
+    tag_name: `build-${code}-1`,
+    draft: false,
+    prerelease: false,
+    body: `## Rainha DPC\n\n<!-- rainha-dpc-update ${JSON.stringify({ versionCode: code, versionName: `0.2.${code}`, sha256: apkSha, size: 4321 })} -->\n`,
+    assets: [
+      { name: 'app-release.apk', size: 4321, browser_download_url: `https://github.com/${REPO}/releases/download/build-${code}-1/app-release.apk` }
+    ],
+    ...overrides
+  });
+  let releases: any[] = [releaseJson(50)];
+  let githubStatus = 200;
+  let githubCalls = 0;
+
+  beforeAll(async () => {
+    const { resetUpdateCache } = await import('@/lib/appupdate');
+    resetUpdateCache();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        githubCalls++;
+        expect(url).toBe(`https://api.github.com/repos/${REPO}/releases?per_page=20`);
+        return githubStatus === 200 ? Response.json(releases) : new Response('{}', { status: githubStatus });
+      })
+    );
+  });
+  afterAll(() => vi.unstubAllGlobals());
+
+  const checkin = (versionCode?: number) =>
+    admin.device('POST', '/api/v1/checkin', deviceToken, { body: { status: versionCode === undefined ? {} : { appVersion: '0.2.0', appVersionCode: versionCode } } });
+
+  it('oferece a release mais nova só a quem informa uma versão menor', async () => {
+    const outdated = await checkin(2);
+    expect(outdated.data.appUpdate).toEqual({
+      versionCode: 50,
+      versionName: '0.2.50',
+      sha256: apkSha,
+      size: 4321,
+      url: '/api/v1/app-update/50'
+    });
+    expect((await checkin(50)).data.appUpdate).toBeNull();
+    expect((await checkin(51)).data.appUpdate).toBeNull();
+    // O código da versão aparece no painel.
+    expect((await admin.call('GET', `/api/devices/${deviceId}`)).data.status.appVersionCode).toBe(51);
+    // App antigo, que não informa a versão, não recebe oferta que não saberia usar.
+    expect((await checkin()).data.appUpdate).toBeNull();
+    // O GitHub é consultado uma vez e a resposta fica em cache.
+    expect(githubCalls).toBe(1);
+  });
+
+  it('download autenticado redireciona para o asset da release e recusa versões que não são a mais nova', async () => {
+    expect((await admin.device('GET', '/api/v1/app-update/50', null)).status).toBe(401);
+    const ok = await admin.device('GET', '/api/v1/app-update/50', deviceToken);
+    expect(ok.status).toBe(302);
+    expect(ok.headers.get('location')).toBe(`https://github.com/${REPO}/releases/download/build-50-1/app-release.apk`);
+    expect((await admin.device('GET', '/api/v1/app-update/49', deviceToken)).status).toBe(404);
+    expect((await admin.device('GET', '/api/v1/app-update/abc', deviceToken)).status).toBe(404);
+  });
+
+  it('a política autoUpdateApp=false suspende a oferta (e o padrão é ligado)', async () => {
+    expect((await admin.call('GET', '/api/policy')).data.policy.autoUpdateApp).toBe(true);
+    expect((await admin.call('PUT', `/api/devices/${deviceId}/override`, { body: { autoUpdateApp: false } })).status).toBe(200);
+    expect((await checkin(2)).data.appUpdate).toBeNull();
+    expect((await admin.call('PUT', `/api/devices/${deviceId}/override`, { body: {} })).status).toBe(200);
+    expect((await checkin(2)).data.appUpdate).not.toBeNull();
+  });
+
+  it('release inválida, pré-lançamento ou GitHub fora do ar não geram oferta', async () => {
+    const { resetUpdateCache, parseRelease } = await import('@/lib/appupdate');
+    const bad: any[] = [
+      releaseJson(60, { prerelease: true }),
+      releaseJson(60, { draft: true }),
+      releaseJson(60, { body: 'sem metadados' }),
+      releaseJson(60, { body: '<!-- rainha-dpc-update {"versionCode":60,"sha256":"zz","size":1} -->' }),
+      releaseJson(60, { assets: [] }),
+      releaseJson(60, { assets: [{ name: 'app-release.apk', size: 4321, browser_download_url: 'https://evil.example.com/app-release.apk' }] }),
+      releaseJson(60, { assets: [{ name: 'app-release.apk', size: 1, browser_download_url: `https://github.com/${REPO}/releases/download/x/app-release.apk` }] })
+    ];
+    for (const item of bad) expect(parseRelease(item, REPO)).toBeNull();
+    expect(parseRelease(releaseJson(60), REPO)?.versionCode).toBe(60);
+
+    resetUpdateCache();
+    githubStatus = 500;
+    expect((await checkin(2)).data.appUpdate).toBeNull();
+    // Em falha o cache curto evita martelar o GitHub; depois de recuperado, a oferta volta.
+    githubStatus = 200;
+    resetUpdateCache();
+    expect((await checkin(2)).data.appUpdate?.versionCode).toBe(50);
+
+    // Vale o maior versionCode, mesmo que uma release mais velha tenha sido publicada por último; rascunhos e
+    // pré-lançamentos (builds de outras branches) nunca são oferecidos.
+    releases = [releaseJson(51), releaseJson(70, { prerelease: true }), releaseJson(49)];
+    resetUpdateCache();
+    expect((await checkin(50)).data.appUpdate?.versionCode).toBe(51);
+  });
+
+  it('DPC_UPDATE_REPO=off desliga o recurso sem consultar o GitHub', async () => {
+    const { resetUpdateCache } = await import('@/lib/appupdate');
+    process.env.DPC_UPDATE_REPO = 'off';
+    resetUpdateCache();
+    const before = githubCalls;
+    expect((await checkin(2)).data.appUpdate).toBeNull();
+    expect(githubCalls).toBe(before);
+    delete process.env.DPC_UPDATE_REPO;
+    resetUpdateCache();
+  });
+});
+
 describe('painel e auditoria', () => {
   it('resumo da frota', async () => {
     const summary = await admin.call('GET', '/api/summary');

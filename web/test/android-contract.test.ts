@@ -119,7 +119,7 @@ describe('enroll e check-in <-> DeviceAgent.kt', () => {
       unique([
         'enrollmentToken', 'enrollmentClaim', 'device', 'model', 'manufacturer', 'androidVersion', 'sdkInt',
         'appliedRevision', 'status', 'installedPackages', 'commandResults',
-        'policySource', 'localChanges', 'kioskActive', 'deviceOwner', 'appVersion', 'batteryPercent', 'lastError'
+        'policySource', 'localChanges', 'kioskActive', 'deviceOwner', 'appVersion', 'appVersionCode', 'batteryPercent', 'lastError'
       ])
     );
 
@@ -161,6 +161,20 @@ describe('enroll e check-in <-> DeviceAgent.kt', () => {
       expect(signed.format).toBe(/POLICY_FORMAT\s*=\s*"([^"]+)"/.exec(agent)![1]);
       expect(signed.revision).toBe(data.revision);
     }
+  });
+
+  it('a oferta de atualização (appUpdate) tem as chaves que SelfUpdater.kt lê, e o app informa a versão que o servidor espera', async () => {
+    const { offerFor } = await import('@/lib/appupdate');
+    const offer = offerFor(
+      { versionCode: 9, versionName: '0.2.9', sha256: 'cd'.repeat(32), size: 1000, downloadUrl: 'https://github.com/x/y/releases/download/t/app-release.apk' },
+      3
+    )!;
+    expect(unique(keysReadFrom(kotlin('SelfUpdater.kt'), 'offer'))).toEqual(unique(Object.keys(offer)));
+    // O app só pede o download a um caminho do próprio servidor (ou https), e o servidor serve exatamente esse caminho.
+    expect(offer.url).toBe('/api/v1/app-update/9');
+    // O versionCode do app vem do BuildConfig, que o Gradle preenche de DPC_VERSION_CODE (CI) — e é isso que o servidor compara.
+    expect(kotlin('DeviceAgent.kt')).toMatch(/\.put\("appVersionCode",\s*BuildConfig\.VERSION_CODE\)/);
+    expect(readFileSync(join(ROOT, 'app/build.gradle.kts'), 'utf8')).toContain('DPC_VERSION_CODE');
   });
 
   it('a política assinada tem exatamente as chaves que PolicyConfig.fromJson lê', async () => {

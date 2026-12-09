@@ -273,7 +273,8 @@ class AdminActivity : Activity() {
         }
         val error = state.lastError?.let { "\nAtenção: $it" }.orEmpty()
         val blocking = if (config.blockUnlistedApps) "" else "\nBloqueio de apps não listados está desativado."
-        return "$source$revision$localChanges$checkin$error$blocking"
+        val version = "\nApp ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+        return "$source$revision$localChanges$checkin$version$error$blocking"
     }
 
     private fun saveAndApply() {
@@ -284,6 +285,7 @@ class AdminActivity : Activity() {
             disableStatusBar = statusBar.isChecked,
             restrictSystemSettings = restrictSettings.isChecked,
             allowLocalChanges = ConfigStore.load(this).allowLocalChanges,
+            autoUpdateApp = ConfigStore.load(this).autoUpdateApp,
             checkinIntervalMinutes = ConfigStore.load(this).checkinIntervalMinutes,
             chromeHomepage = homepage.text.toString().trim(),
             chromeBlocklist = parseLines(blocklist.text.toString()),

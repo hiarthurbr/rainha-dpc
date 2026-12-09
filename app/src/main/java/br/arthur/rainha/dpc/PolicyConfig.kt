@@ -17,6 +17,8 @@ data class PolicyConfig(
     val restrictSystemSettings: Boolean = true,
     /** When the policy comes from the server, this decides whether the on-device admin screen may change it. */
     val allowLocalChanges: Boolean = true,
+    /** Whether this app downloads and installs the newer version of itself that the server announces. */
+    val autoUpdateApp: Boolean = true,
     val checkinIntervalMinutes: Int = 15,
     val chromeHomepage: String = "",
     val chromeBlocklist: List<String> = emptyList(),
@@ -30,6 +32,7 @@ data class PolicyConfig(
         .put("disableStatusBar", disableStatusBar)
         .put("restrictSystemSettings", restrictSystemSettings)
         .put("allowLocalChanges", allowLocalChanges)
+        .put("autoUpdateApp", autoUpdateApp)
         .put("checkinIntervalMinutes", checkinIntervalMinutes)
         .put(
             "chrome",
@@ -52,6 +55,7 @@ data class PolicyConfig(
                 disableStatusBar = json.optBoolean("disableStatusBar", defaults.disableStatusBar),
                 restrictSystemSettings = json.optBoolean("restrictSystemSettings", defaults.restrictSystemSettings),
                 allowLocalChanges = json.optBoolean("allowLocalChanges", defaults.allowLocalChanges),
+                autoUpdateApp = json.optBoolean("autoUpdateApp", defaults.autoUpdateApp),
                 checkinIntervalMinutes = json.optInt("checkinIntervalMinutes", defaults.checkinIntervalMinutes)
                     .coerceIn(15, 1440),
                 chromeHomepage = chrome.optString("homepage", ""),

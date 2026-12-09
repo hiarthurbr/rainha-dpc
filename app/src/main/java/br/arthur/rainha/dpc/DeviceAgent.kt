@@ -97,6 +97,10 @@ object DeviceAgent {
         val commands = response.optJSONArray("commands")
         val recorded = executeCommands(context, client, state, commands)
         if (recorded && followUp) return checkin(context, state, followUp = false)
+
+        // Last step, after results were reported: installing the new version restarts this very process.
+        val offer = response.optJSONObject("appUpdate")
+        if (offer != null && ConfigStore.load(context).autoUpdateApp) SelfUpdater.update(context, client, state, offer)
         return SyncResult.DONE
     }
 
@@ -149,6 +153,7 @@ object DeviceAgent {
             .put("kioskActive", isLockTaskActive(context))
             .put("deviceOwner", PolicyEngine.isDeviceOwner(context))
             .put("appVersion", BuildConfig.VERSION_NAME)
+            .put("appVersionCode", BuildConfig.VERSION_CODE)
         batteryPercent(context)?.let { status.put("batteryPercent", it) }
         state.lastError?.let { status.put("lastError", it) }
         return status

@@ -15,6 +15,7 @@ export const POLICY_FIELDS: readonly string[] = Object.freeze([
   'disableStatusBar',
   'restrictSystemSettings',
   'allowLocalChanges',
+  'autoUpdateApp',
   'checkinIntervalMinutes',
   'chrome'
 ]);
@@ -28,6 +29,7 @@ export type Policy = {
   disableStatusBar: boolean;
   restrictSystemSettings: boolean;
   allowLocalChanges: boolean;
+  autoUpdateApp: boolean;
   checkinIntervalMinutes: number;
   chrome: { homepage: string; blocklist: string[]; allowlist: string[]; disableIncognito: boolean };
 };
@@ -52,6 +54,7 @@ export function defaultPolicy(): Policy {
     disableStatusBar: true,
     restrictSystemSettings: true,
     allowLocalChanges: false,
+    autoUpdateApp: true,
     checkinIntervalMinutes: 15,
     chrome: {
       homepage: '',
@@ -107,7 +110,7 @@ export function normalizePolicy(input: unknown): Policy {
     }
   }
 
-  for (const key of ['blockUnlistedApps', 'kioskMode', 'disableStatusBar', 'restrictSystemSettings', 'allowLocalChanges'] as const) {
+  for (const key of ['blockUnlistedApps', 'kioskMode', 'disableStatusBar', 'restrictSystemSettings', 'allowLocalChanges', 'autoUpdateApp'] as const) {
     if (key in input) {
       if (typeof input[key] !== 'boolean') errors.push(`${key} must be true or false`);
       else out[key] = input[key];

@@ -69,6 +69,24 @@ O workflow `Build Android APK` compila, assina e publica uma release do GitHub a
 | Variável | `DPC_SERVER_URL` | URL HTTPS padrão do painel na Vercel (opcional; o QR também informa) |
 | Segredo | `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Keystore de release (mantenha-a sempre a mesma: atualizações exigem a mesma assinatura) |
 
+### Atualização automática do app
+
+Cada build recebe `versionCode = número da execução da CI` (`DPC_VERSION_CODE`) e a release traz, nas notas, uma linha
+`<!-- rainha-dpc-update {versionCode, versionName, sha256, size} -->`. Só builds da branch padrão (`master`) viram
+release "latest"; as de outras branches saem como pré-lançamento e são ignoradas pelos aparelhos.
+
+1. A cada check-in o aparelho informa seu `appVersionCode`; o painel consulta as releases do GitHub (cache de 5 min) e,
+   se houver uma versão maior, responde com `appUpdate` (versão, SHA-256, tamanho e o caminho de download).
+2. O DPC baixa o APK do próprio servidor (`/api/v1/app-update/<versionCode>`, que redireciona ao asset da release),
+   confere SHA-256 e tamanho e o instala em silêncio (é device owner). O Android só aceita o APK se vier assinado com a
+   **mesma chave** do app instalado e com versionCode maior; por isso a keystore da CI não pode mudar.
+3. Depois da troca, o app reaplica a política e sincroniza na hora (`MY_PACKAGE_REPLACED`), e o painel mostra a nova versão.
+
+Uma falha (rede, assinatura, espaço) aparece na tela de administração e no painel, e a mesma versão só é tentada de novo
+após 6 h. Para fixar a versão de um perfil ou aparelho, desmarque *Atualizar o app Rainha DPC automaticamente* na
+política. Aparelhos instalados **antes** deste recurso precisam de uma instalação manual do APK novo (por exemplo,
+`adb install -r app-release.apk`; o device owner continua valendo); dali em diante se atualizam sozinhos.
+
 ### Local
 
 Requer JDK 17, Android SDK (build-tools 35) e Gradle 8.9+:

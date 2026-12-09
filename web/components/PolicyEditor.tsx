@@ -8,7 +8,8 @@ const TOGGLES: Array<[keyof PolicyForm & string, string, string]> = [
   ['kioskMode', 'Modo quiosque (lock task)', 'Só os apps permitidos podem ser abertos em primeiro plano.'],
   ['disableStatusBar', 'Desabilitar barra de status e painel de notificações', ''],
   ['restrictSystemSettings', 'Bloquear configurações críticas', 'Impede reset de fábrica (DISALLOW_FACTORY_RESET), modo de segurança, novos usuários, contas, data/hora e desinstalação. O app Configurações e o Wi-Fi continuam acessíveis; desmarcar libera também essas alterações.'],
-  ['allowLocalChanges', 'Permitir alterações locais na tela de administração', 'Se desmarcado, o administrador local não consegue alterar a política do aparelho.']
+  ['allowLocalChanges', 'Permitir alterações locais na tela de administração', 'Se desmarcado, o administrador local não consegue alterar a política do aparelho.'],
+  ['autoUpdateApp', 'Atualizar o app Rainha DPC automaticamente', 'O aparelho baixa e instala sozinho a versão mais recente publicada pelo CI. Desmarque para manter a versão atual (por exemplo, em um perfil de testes).']
 ];
 
 /** Formulário de uma política completa. Usado pela política global e pelas páginas de perfil. */

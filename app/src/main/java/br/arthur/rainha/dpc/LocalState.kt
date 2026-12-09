@@ -85,6 +85,17 @@ class LocalState(context: Context) {
         get() = prefs.getString(KEY_LAST_ERROR, null)
         set(value) = write { putString(KEY_LAST_ERROR, value?.take(500)) }
 
+    /** "versionCode:timestamp" of the last self-update attempt, so a failing update is not retried on every sync. */
+    var lastUpdateAttempt: Pair<Int, Long>?
+        get() = prefs.getString(KEY_UPDATE_ATTEMPT, null)?.split(':')?.takeIf { it.size == 2 }?.let {
+            val code = it[0].toIntOrNull()
+            val at = it[1].toLongOrNull()
+            if (code != null && at != null) code to at else null
+        }
+        set(value) = write {
+            if (value == null) remove(KEY_UPDATE_ATTEMPT) else putString(KEY_UPDATE_ATTEMPT, "${value.first}:${value.second}")
+        }
+
     /** Packages this app is currently hiding because the policy does not allow them. */
     var hiddenByPolicy: Set<String>
         get() = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
@@ -149,5 +160,6 @@ class LocalState(context: Context) {
         private const val KEY_LAST_ERROR = "last_error"
         private const val KEY_HIDDEN = "hidden_by_policy"
         private const val KEY_RESULTS = "pending_results"
+        private const val KEY_UPDATE_ATTEMPT = "update_attempt"
     }
 }

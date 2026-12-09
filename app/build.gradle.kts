@@ -12,6 +12,15 @@ val policyPublicKey: String = (findProperty("dpc.policyPublicKey") as String?)
 val defaultServerUrl: String = (findProperty("dpc.serverUrl") as String?)
     ?: System.getenv("DPC_SERVER_URL")
     ?: ""
+// The CI numbers every build (GITHUB_RUN_NUMBER) so that devices can tell a newer APK from the one they run, and
+// Android accepts it as an update. Local builds keep the defaults.
+//   DPC_VERSION_CODE  integer, must increase with every published APK.
+//   DPC_VERSION_NAME  shown in the panel and in the admin screen.
+val appVersionCode: Int = ((findProperty("dpc.versionCode") as String?) ?: System.getenv("DPC_VERSION_CODE"))
+    ?.toIntOrNull()?.takeIf { it > 0 } ?: 2
+val appVersionName: String = (findProperty("dpc.versionName") as String?)
+    ?: System.getenv("DPC_VERSION_NAME")?.takeIf { it.isNotBlank() }
+    ?: "0.2.0"
 
 android {
     namespace = "br.arthur.rainha.dpc"
@@ -21,8 +30,8 @@ android {
         applicationId = "br.arthur.rainha.dpc"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         buildConfigField("String", "POLICY_PUBLIC_KEY", "\"$policyPublicKey\"")
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
