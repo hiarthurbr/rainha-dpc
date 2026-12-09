@@ -93,6 +93,9 @@ class AdminActivity : Activity() {
         if (state.isEnrolled) {
             content.addView(button("Sincronizar agora") { syncNow() })
         }
+        content.addView(button("Configurar Wi-Fi") {
+            startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
+        })
         content.addView(button(if (state.isEnrolled) "Reinscrever em outro servidor ou token" else "Conectar a um servidor") {
             showConnectDialog()
         })
