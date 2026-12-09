@@ -91,10 +91,7 @@ class AdminActivity : Activity() {
         content.addView(section("Gerenciamento"))
         content.addView(text(managementText(state, config), 14f))
         if (state.isEnrolled) {
-            content.addView(button("Sincronizar agora") {
-                Sync.runNow(this)
-                toast("Sincronização solicitada.")
-            })
+            content.addView(button("Sincronizar agora") { syncNow() })
         }
         content.addView(button(if (state.isEnrolled) "Reinscrever em outro servidor ou token" else "Conectar a um servidor") {
             showConnectDialog()
@@ -176,6 +173,24 @@ class AdminActivity : Activity() {
         }
         editable.forEach { it.isEnabled = canEdit }
         content.addView(button("Voltar ao início") { finish() })
+    }
+
+    /** Runs a sync right now (no WorkManager queue or backoff) and reports what happened. */
+    private fun syncNow() {
+        toast("Sincronizando…")
+        val appContext = applicationContext
+        Thread {
+            val message = try {
+                synchronized(Sync.LOCK) { DeviceAgent.sync(appContext) }
+                LocalState(appContext).lastError?.let { "Falhou: $it" } ?: "Sincronizado."
+            } catch (e: Exception) {
+                "Falhou: ${e.message ?: e.javaClass.simpleName}"
+            }
+            runOnUiThread {
+                toast(message)
+                render()
+            }
+        }.start()
     }
 
     /** Connects (or reconnects) this device to a management server with a new single-use enrollment token. */
