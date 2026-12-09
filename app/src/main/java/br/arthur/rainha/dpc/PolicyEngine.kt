@@ -18,7 +18,7 @@ import org.json.JSONArray
  */
 object PolicyEngine {
     const val CHROME_PACKAGE = "com.android.chrome"
-    const val KVAESITSO_PACKAGE = "de.mm20.launcher2"
+    const val KVAESITSO_PACKAGE = "de.mm20.launcher2.release"
     const val SETTINGS_PACKAGE = "com.android.settings"
     private const val ORGANIZATION_NAME = "Rainha das Sete"
 
