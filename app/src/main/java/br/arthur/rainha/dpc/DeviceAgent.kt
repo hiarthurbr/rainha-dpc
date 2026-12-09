@@ -46,13 +46,15 @@ object DeviceAgent {
                 "/api/v1/enroll",
                 JSONObject()
                     .put("enrollmentToken", token)
+                    .put("enrollmentClaim", state.enrollmentClaim)
                     .put("device", deviceInfo())
             )
         } catch (e: ServerException) {
             if (e.code in 400..499) {
                 // The token is single-use and time-limited; keeping it would only repeat the refusal.
                 state.pendingEnrollmentToken = null
-                state.lastError = "Inscrição recusada: ${e.message}"
+                state.lastError = "Inscrição recusada: ${e.message}. Gere um novo QR/token no painel e use " +
+                    "\"Conectar a um servidor\" na tela de administração."
                 return SyncResult.DONE
             }
             throw e

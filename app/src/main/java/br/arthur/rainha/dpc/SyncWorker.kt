@@ -32,6 +32,13 @@ object Sync {
             .enqueueUniquePeriodicWork(PERIODIC_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
     }
 
+    /** Stops all scheduled and pending syncs (used when the device leaves server management). */
+    fun cancel(context: Context) {
+        val manager = WorkManager.getInstance(context)
+        manager.cancelUniqueWork(PERIODIC_NAME)
+        manager.cancelUniqueWork(ONE_TIME_NAME)
+    }
+
     fun runNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(constraints())

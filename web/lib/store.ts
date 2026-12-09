@@ -281,12 +281,21 @@ export class Store {
   }
 
   /** Marca o token como usado. Devolve false se outra requisição o consumiu antes (corrida) ou se foi revogado. */
-  async consumeEnrollment(id: string, deviceId: string): Promise<boolean> {
+  async consumeEnrollment(id: string, deviceId: string, claimHash: string | null = null): Promise<boolean> {
     const changed = await this.run(
-      'UPDATE enrollments SET used_at = $1, device_id = $2 WHERE id = $3 AND used_at IS NULL AND revoked_at IS NULL',
-      [nowIso(), deviceId, id]
+      'UPDATE enrollments SET used_at = $1, device_id = $2, claim_hash = $4 WHERE id = $3 AND used_at IS NULL AND revoked_at IS NULL',
+      [nowIso(), deviceId, id, claimHash]
     );
     return changed === 1;
+  }
+
+  async enrollmentClaimHash(id: string): Promise<string | null> {
+    return ((await this.get('SELECT claim_hash FROM enrollments WHERE id = $1', [id]))?.claim_hash as string | null) ?? null;
+  }
+
+  /** Troca o token de um dispositivo ativo (o anterior deixa de valer). */
+  async rotateDeviceToken(deviceId: string, tokenHash: string): Promise<boolean> {
+    return (await this.run('UPDATE devices SET token_hash = $1 WHERE id = $2 AND retired_at IS NULL', [tokenHash, deviceId])) === 1;
   }
 
   async revokeEnrollment(id: string): Promise<void> {

@@ -60,6 +60,8 @@ const STATEMENTS = [
      revoked_at TEXT,
      profile_id TEXT
    )`,
+  // Prova de posse do aparelho que usou o token: permite repetir o enroll se a resposta se perder.
+  `ALTER TABLE enrollments ADD COLUMN IF NOT EXISTS claim_hash TEXT`,
   `CREATE TABLE IF NOT EXISTS apps (
      id TEXT PRIMARY KEY,
      package_name TEXT NOT NULL,

@@ -111,6 +111,18 @@ object ConfigStore {
             .commit()
     }
 
+    /**
+     * Leaves server management: keeps the policy currently applied but makes it a local one again, so the
+     * on-device admin screen can edit it freely.
+     */
+    fun switchToLocal(context: Context) {
+        prefs(context).edit()
+            .putString(KEY_SOURCE, "local")
+            .remove(KEY_REVISION)
+            .putBoolean(KEY_LOCAL_CHANGES, false)
+            .commit()
+    }
+
     /** Whether the on-device admin screen may change the policy right now. */
     fun canEditLocally(context: Context, config: PolicyConfig = load(context)): Boolean =
         source(context) != "remote" || config.allowLocalChanges

@@ -1,6 +1,6 @@
 import { HttpError, cleanText, json, readJson, route } from '@/lib/http';
 import { isPlainObject } from '@/lib/policy';
-import { randomToken, sha256Hex } from '@/lib/security';
+import { randomToken, safeEqual, sha256Hex } from '@/lib/security';
 import { loadPolicyContext, signedEnvelopeFor } from '@/lib/service';
 import { store } from '@/lib/store';
 
@@ -14,6 +14,27 @@ export const POST = route(async ({ req }) => {
   if (token.length < 16 || token.length > 256) throw new HttpError(401, 'invalid enrollment token');
   const enrollment = await s.findEnrollmentByTokenHash(sha256Hex(token));
   if (!enrollment) throw new HttpError(401, 'invalid enrollment token');
+
+  // Prova de que quem repete o enroll é o mesmo aparelho que usou o token (gerada e guardada no aparelho).
+  const claim = typeof body.enrollmentClaim === 'string' ? body.enrollmentClaim.trim() : '';
+  const claimHash = claim.length >= 16 && claim.length <= 256 ? sha256Hex(claim) : null;
+
+  // Repetição do mesmo aparelho (a resposta anterior se perdeu ou o app caiu antes de guardá-la): devolve o mesmo
+  // dispositivo com um token novo, em vez de deixar o aparelho preso com um token "usado".
+  if (enrollment.status === 'used' && claimHash && enrollment.deviceId) {
+    const stored = await s.enrollmentClaimHash(enrollment.id);
+    if (stored && safeEqual(stored, claimHash)) {
+      const device = await s.getDevice(enrollment.deviceId);
+      if (device && !device.retiredAt) {
+        const deviceToken = randomToken(32);
+        if (await s.rotateDeviceToken(device.id, sha256Hex(deviceToken))) {
+          await s.addAudit('device', 'device.enroll-retry', device.id, { enrollment: enrollment.label });
+          const { revision, envelope, policy } = signedEnvelopeFor(device, await loadPolicyContext(s));
+          return json({ deviceId: device.id, deviceToken, checkinIntervalMinutes: policy.checkinIntervalMinutes, revision, policy: envelope }, 200);
+        }
+      }
+    }
+  }
   if (enrollment.status !== 'active') throw new HttpError(403, `enrollment token is ${enrollment.status}`);
 
   const info = isPlainObject(body.device) ? body.device : {};
@@ -23,7 +44,9 @@ export const POST = route(async ({ req }) => {
   const deviceToken = randomToken(32);
   const profile = enrollment.profileId ? await s.getProfile(enrollment.profileId) : null;
 
-  const device = await s.transaction(async (tx) => {
+  // Tudo na mesma transação, inclusive assinar a política: se algo falhar (chave de assinatura ausente, banco),
+  // o token NÃO é consumido e o aparelho pode tentar de novo.
+  const result = await s.transaction(async (tx) => {
     const created = await tx.createDevice({
       name,
       tokenHash: sha256Hex(deviceToken),
@@ -33,14 +56,13 @@ export const POST = route(async ({ req }) => {
       sdkInt: Number.isInteger(info.sdkInt) ? info.sdkInt : null,
       profileId: profile?.id ?? null
     });
-    if (!(await tx.consumeEnrollment(enrollment.id, created.id))) throw new HttpError(409, 'enrollment token was already used');
-    return created;
+    if (!(await tx.consumeEnrollment(enrollment.id, created.id, claimHash))) throw new HttpError(409, 'enrollment token was already used');
+    const signed = signedEnvelopeFor(created, await loadPolicyContext(tx));
+    await tx.addAudit('device', 'device.enroll', created.id, { name, enrollment: enrollment.label, profile: profile?.name ?? null });
+    return { device: created, ...signed };
   });
-  await s.addAudit('device', 'device.enroll', device.id, { name, enrollment: enrollment.label, profile: profile?.name ?? null });
-
-  const { revision, envelope, policy } = signedEnvelopeFor(device, await loadPolicyContext(s));
   return json(
-    { deviceId: device.id, deviceToken, checkinIntervalMinutes: policy.checkinIntervalMinutes, revision, policy: envelope },
+    { deviceId: result.device.id, deviceToken, checkinIntervalMinutes: result.policy.checkinIntervalMinutes, revision: result.revision, policy: result.envelope },
     201
   );
 });
