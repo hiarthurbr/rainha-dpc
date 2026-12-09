@@ -29,9 +29,12 @@ object DeviceAgent {
             state.lastError = "Servidor: ${e.message}"
             // 4xx means the server rejected us for a reason a retry will not fix; 5xx may recover.
             if (e.code in 500..599) SyncResult.RETRY else SyncResult.DONE
-        } catch (_: IOException) {
-            state.lastError = "Sem conexão com o servidor de gestão"
-            SyncResult.RETRY
+        } catch (e: IOException) {
+            // The exact exception tells DNS, TLS (wrong device clock) and timeout problems apart.
+            state.lastError = "Sem conexão com o servidor de gestão (${e.javaClass.simpleName}: ${e.message ?: "sem detalhes"})"
+            // An enrolled device simply tries again at the next periodic run; WorkManager's exponential backoff
+            // would otherwise stretch to hours. A device still waiting to enroll keeps retrying.
+            if (state.isEnrolled) SyncResult.DONE else SyncResult.RETRY
         } catch (e: Exception) {
             state.lastError = e.message ?: e.javaClass.simpleName
             SyncResult.DONE

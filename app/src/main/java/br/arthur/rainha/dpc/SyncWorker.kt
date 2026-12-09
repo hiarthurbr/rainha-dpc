@@ -18,6 +18,9 @@ object Sync {
     private const val PERIODIC_NAME = "dpc-sync-periodic"
     private const val ONE_TIME_NAME = "dpc-sync-now"
 
+    /** Only one sync may run at a time; periodic, one-off and manual runs can overlap. */
+    val LOCK = Any()
+
     private fun constraints() = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
@@ -44,22 +47,17 @@ object Sync {
             .setConstraints(constraints())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(ONE_TIME_NAME, ExistingWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(ONE_TIME_NAME, ExistingWorkPolicy.REPLACE, request)
     }
 }
 
 class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result {
-        // Only one sync may run at a time; periodic and one-off requests can overlap.
-        return synchronized(LOCK) {
+        return synchronized(Sync.LOCK) {
             when (DeviceAgent.sync(applicationContext)) {
                 SyncResult.DONE -> Result.success()
                 SyncResult.RETRY -> Result.retry()
             }
         }
-    }
-
-    private companion object {
-        val LOCK = Any()
     }
 }

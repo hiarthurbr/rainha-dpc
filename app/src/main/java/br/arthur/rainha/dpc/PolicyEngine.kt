@@ -19,6 +19,7 @@ import org.json.JSONArray
 object PolicyEngine {
     const val CHROME_PACKAGE = "com.android.chrome"
     const val KVAESITSO_PACKAGE = "de.mm20.launcher2"
+    const val SETTINGS_PACKAGE = "com.android.settings"
     private const val ORGANIZATION_NAME = "Rainha das Sete"
 
     /**
@@ -33,7 +34,13 @@ object PolicyEngine {
         "com.android.emergency",
         "com.android.providers.telephony",
         "com.google.android.gms",
-        "com.google.android.gsf"
+        "com.google.android.gsf",
+        // The Settings app stays reachable (Wi-Fi, for example, must always be configurable). What can be changed
+        // there is governed by the "restrict system settings" policy through user restrictions.
+        SETTINGS_PACKAGE,
+        "com.android.settings.intelligence",
+        "com.android.providers.settings",
+        "com.android.permissioncontroller"
     )
 
     fun dpm(context: Context): DevicePolicyManager =
@@ -56,7 +63,7 @@ object PolicyEngine {
         val warnings = mutableListOf<String>()
 
         // The DPC and the home launcher are always allowed; the administrator decides everything else.
-        val allowed = config.allowedPackages + KVAESITSO_PACKAGE + context.packageName
+        val allowed = config.allowedPackages + KVAESITSO_PACKAGE + context.packageName + SETTINGS_PACKAGE
         val protected = PROTECTED_PACKAGES + setOf(context.packageName, KVAESITSO_PACKAGE)
 
         warnings += applyAppBlocking(context, dpm, admin, config, allowed, protected)
@@ -199,6 +206,8 @@ object PolicyEngine {
             if (config.restrictSystemSettings) dpm.addUserRestriction(admin, restriction)
             else dpm.clearUserRestriction(admin, restriction)
         }
+        // The network must never be locked out: without Wi-Fi the device cannot reach the management server.
+        dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_WIFI)
         // USB debugging is restricted by default; the on-device admin screen lifts it only while it is open.
         dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
     }

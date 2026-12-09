@@ -11,7 +11,7 @@ O APK é gerado pela CI do GitHub (`.github/workflows/android-apk.yml`); os test
 
 ## O que o DPC garante
 
-**Apps.** Com *bloqueio de apps não listados* ligado (padrão), todo app que o administrador não marcou é ocultado do aparelho: ele some do launcher e não pode ser aberto. Só ficam de fora da lista o próprio DPC, o launcher de tela inicial (`de.mm20.launcher2`) e um pequeno conjunto de pacotes que nunca são ocultados para não quebrar o aparelho: telefonia, emergência (discagem de emergência), UI do sistema e Google Play Services. O modo quiosque (*lock task*) deixa o aparelho em primeiro plano restrito aos apps liberados. Apps instalados depois são ocultados na próxima sincronização.
+**Apps.** Com *bloqueio de apps não listados* ligado (padrão), todo app que o administrador não marcou é ocultado do aparelho: ele some do launcher e não pode ser aberto. Só ficam de fora da lista o próprio DPC, o launcher de tela inicial (`de.mm20.launcher2`) e um pequeno conjunto de pacotes que nunca são ocultados para não quebrar o aparelho: telefonia, emergência (discagem de emergência), UI do sistema, Google Play Services e o app **Configurações** (sempre acessível, para poder ligar o Wi-Fi; o que dá para alterar nele é controlado por *configurações críticas*; o Wi-Fi nunca é bloqueado). O modo quiosque (*lock task*) deixa o aparelho em primeiro plano restrito aos apps liberados. Apps instalados depois são ocultados na próxima sincronização.
 
 **Reset, reativação e formatação.** Com *configurações críticas* ligadas, o DPC aplica estas restrições:
 - reset de fábrica, reset de rede e modo de segurança (*safe boot*);
