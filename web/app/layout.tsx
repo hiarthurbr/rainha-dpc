@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
+import { Toast } from '@heroui/react';
 import './globals.css';
 
 const inter = localFont({
@@ -23,8 +24,11 @@ export const viewport: Viewport = { themeColor: '#0d181d' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="pt-BR" className={inter.variable}>
-      <body>{children}</body>
+    <html lang="pt-BR" className={`${inter.variable} light`} data-theme="light">
+      <body className="bg-background text-foreground">
+        {children}
+        <Toast.Provider placement="bottom" />
+      </body>
     </html>
   );
 }

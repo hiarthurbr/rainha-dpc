@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ActionButton, Loading, PageHead, Panel, useToast, When } from '@/components/ui';
+import { ActionButton, Grid, Loading, Muted, PageHead, Panel, useToast, When } from '@/components/ui';
 import { PolicyEditor } from '@/components/PolicyEditor';
 import { api, useLoad } from '@/lib/client';
 import type { Policy } from '@/lib/policy';
@@ -25,17 +25,14 @@ export default function GlobalPolicyPage() {
         Revisão <span className="mono">{data.revision}</span>
         {data.updatedBy ? <> · alterada por {data.updatedBy} em <When value={data.updatedAt} /></> : ' · padrão (ainda não salva)'}
         <br />
-        <span className="small">Vale para os aparelhos que não têm perfil. Para grupos com regras diferentes, crie um perfil.</span>
+        <span className="text-xs">Vale para os aparelhos que não têm perfil. Para grupos com regras diferentes, crie um perfil.</span>
       </PageHead>
-      <div className="grid">
+      <Grid>
         <PolicyEditor form={form} onChange={setForm} />
         <Panel title="Ações">
-          <p className="muted small">
-            Salvar cria uma nova revisão. Cada aparelho recebe a política na próxima sincronização, a menos que tenha um override.
-          </p>
-          <div className="actions">
+          <Muted>Salvar cria uma nova revisão. Cada aparelho recebe a política na próxima sincronização, a menos que tenha um override.</Muted>
+          <div>
             <ActionButton
-              className="brand"
               onAction={async () => {
                 const saved = await api<GlobalPolicy>('PUT', '/api/policy', fromForm(form));
                 notify(`Política salva (revisão ${saved.revision}).`);
@@ -46,7 +43,7 @@ export default function GlobalPolicyPage() {
             </ActionButton>
           </div>
         </Panel>
-      </div>
+      </Grid>
     </>
   );
 }

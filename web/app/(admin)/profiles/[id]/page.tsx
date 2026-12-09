@@ -2,7 +2,7 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ActionButton, BackLink, Loading, PageHead, Panel, useToast, When } from '@/components/ui';
+import { ActionButton, BackLink, Grid, Loading, Muted, PageHead, Panel, TextInput, useToast, When } from '@/components/ui';
 import { PolicyEditor } from '@/components/PolicyEditor';
 import { api, useLoad } from '@/lib/client';
 import type { Policy } from '@/lib/policy';
@@ -43,21 +43,18 @@ export default function ProfilePage() {
         {data.deviceCount} aparelho(s) · revisão <span className="mono">{data.revision}</span>
         {data.updatedBy ? <> · alterado por {data.updatedBy} em <When value={data.updatedAt} /></> : null}
       </PageHead>
-      <div className="grid">
+      <Grid>
         <Panel title="Identificação">
-          <label htmlFor="name">Nome</label>
-          <input id="name" type="text" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
-          <label htmlFor="description">Descrição</label>
-          <input id="description" type="text" maxLength={300} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <TextInput label="Nome" maxLength={80} value={name} onChange={setName} />
+          <TextInput label="Descrição" maxLength={300} value={description} onChange={setDescription} />
         </Panel>
         <PolicyEditor form={form} onChange={setForm} />
         <Panel title="Ações">
-          <p className="muted small">
+          <Muted>
             Salvar envia a nova política aos aparelhos deste perfil no próximo check-in. Para excluir, mova antes os aparelhos para outro perfil.
-          </p>
-          <div className="actions">
+          </Muted>
+          <div className="flex flex-wrap gap-3">
             <ActionButton
-              className="brand"
               onAction={async () => {
                 const saved = await api<Profile>('PUT', path, { name, description, policy: fromForm(form) });
                 notify(`Perfil salvo (revisão ${saved.revision}).`);
@@ -67,7 +64,7 @@ export default function ProfilePage() {
               Salvar perfil
             </ActionButton>
             <ActionButton
-              className="danger"
+              variant="danger"
               onAction={async () => {
                 if (!confirm(`Excluir o perfil "${data.name}"? Enrollments pendentes que usam este perfil serão revogados.`)) return;
                 await api('DELETE', path);
@@ -79,7 +76,7 @@ export default function ProfilePage() {
             </ActionButton>
           </div>
         </Panel>
-      </div>
+      </Grid>
     </>
   );
 }

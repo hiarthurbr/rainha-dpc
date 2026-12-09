@@ -1,7 +1,7 @@
 'use client';
 
 import type { PolicyForm } from '@/lib/policy-form';
-import { Panel } from '@/components/ui';
+import { Muted, Panel, TextAreaInput, TextInput, Toggle } from '@/components/ui';
 
 const TOGGLES: Array<[keyof PolicyForm & string, string, string]> = [
   ['blockUnlistedApps', 'Bloquear todos os aplicativos fora da lista', 'Oculta do aparelho qualquer app que não esteja na lista acima (inclusive os de sistema com ícone). Recomendado.'],
@@ -18,55 +18,26 @@ export function PolicyEditor({ form, onChange }: { form: PolicyForm; onChange: (
   return (
     <>
       <Panel title="Aplicativos permitidos">
-        <p className="muted small">
-          Um nome de pacote por linha (ex.: com.android.chrome). O launcher de casa e o próprio DPC são sempre mantidos.
-        </p>
-        <textarea
-          className="mono"
-          rows={9}
-          spellCheck={false}
-          aria-label="Aplicativos permitidos"
-          value={form.allowed}
-          onChange={(event) => set('allowed', event.target.value)}
-        />
+        <Muted>Um nome de pacote por linha (ex.: com.android.chrome). O launcher de casa e o próprio DPC são sempre mantidos.</Muted>
+        <TextAreaInput label="Pacotes permitidos" mono rows={9} value={form.allowed} onChange={(value) => set('allowed', value)} />
       </Panel>
       <Panel title="Controles">
         {TOGGLES.map(([key, title, help]) => (
-          <label className="check" key={key}>
-            <input type="checkbox" checked={form[key] as boolean} onChange={(event) => set(key, event.target.checked as never)} />
-            <span>
-              {title}
-              {help ? <span className="small muted"> — {help}</span> : null}
-            </span>
-          </label>
+          <Toggle key={key} title={title} help={help || undefined} checked={form[key] as boolean} onChange={(checked) => set(key, checked as never)} />
         ))}
-        <label htmlFor="interval">Intervalo de check-in (minutos, 15 a 1440)</label>
-        <input
-          id="interval"
+        <TextInput
+          label="Intervalo de check-in (minutos, 15 a 1440)"
           type="number"
-          min={15}
-          max={1440}
+          inputProps={{ min: 15, max: 1440 }}
           value={form.interval}
-          onChange={(event) => set('interval', event.target.value)}
+          onChange={(value) => set('interval', value)}
         />
       </Panel>
       <Panel title="Chrome">
-        <label htmlFor="homepage">Página inicial (https)</label>
-        <input
-          id="homepage"
-          type="url"
-          placeholder="https://portal.exemplo.com"
-          value={form.homepage}
-          onChange={(event) => set('homepage', event.target.value)}
-        />
-        <label htmlFor="blocklist">Bloquear URLs (um padrão por linha)</label>
-        <textarea id="blocklist" className="mono" rows={4} spellCheck={false} value={form.blocklist} onChange={(event) => set('blocklist', event.target.value)} />
-        <label htmlFor="allowlist">Exceções (um padrão por linha)</label>
-        <textarea id="allowlist" className="mono" rows={4} spellCheck={false} value={form.allowlist} onChange={(event) => set('allowlist', event.target.value)} />
-        <label className="check">
-          <input type="checkbox" checked={form.incognito} onChange={(event) => set('incognito', event.target.checked)} />
-          <span>Desabilitar modo anônimo</span>
-        </label>
+        <TextInput label="Página inicial (https)" type="url" inputProps={{ placeholder: 'https://portal.exemplo.com' }} value={form.homepage} onChange={(value) => set('homepage', value)} />
+        <TextAreaInput label="Bloquear URLs (um padrão por linha)" mono value={form.blocklist} onChange={(value) => set('blocklist', value)} />
+        <TextAreaInput label="Exceções (um padrão por linha)" mono value={form.allowlist} onChange={(value) => set('allowlist', value)} />
+        <Toggle title="Desabilitar modo anônimo" checked={form.incognito} onChange={(checked) => set('incognito', checked)} />
       </Panel>
     </>
   );

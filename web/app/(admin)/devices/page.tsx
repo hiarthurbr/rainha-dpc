@@ -1,7 +1,8 @@
 'use client';
 
+import { Button } from '@heroui/react';
 import { useRouter } from 'next/navigation';
-import { DeviceBadges, Loading, PageHead, Panel, When } from '@/components/ui';
+import { DataTable, DeviceBadges, Loading, Muted, PageHead, Panel, When } from '@/components/ui';
 import { useLoad } from '@/lib/client';
 
 type DeviceRow = {
@@ -28,34 +29,37 @@ export default function DevicesPage() {
     <>
       <PageHead
         title="Dispositivos"
-        actions={<button type="button" className="ghost" onClick={() => void reload()}>Atualizar</button>}
+        actions={
+          <Button variant="secondary" size="sm" onPress={() => void reload()}>
+            Atualizar
+          </Button>
+        }
       >
         {devices.length} cadastrado(s)
       </PageHead>
       <Panel>
         {devices.length ? (
-          <table>
-            <thead>
-              <tr><th>Nome</th><th>Perfil</th><th>Modelo</th><th>Android</th><th>Estado</th><th>Último contato</th></tr>
-            </thead>
-            <tbody>
-              {devices.map((device) => (
-                <tr key={device.id} className="clickable" onClick={() => router.push(`/devices/${encodeURIComponent(device.id)}`)}>
-                  <td>
-                    {device.name}
-                    {device.hasOverride ? <span className="small muted">  · override</span> : null}
-                  </td>
-                  <td>{device.profileName ?? 'Padrão'}</td>
-                  <td>{[device.manufacturer, device.model].filter(Boolean).join(' ') || '—'}</td>
-                  <td>{device.androidVersion ?? '—'}</td>
-                  <td><DeviceBadges device={device} /></td>
-                  <td><When value={device.lastSeenAt} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable
+            label="Dispositivos"
+            columns={['Nome', 'Perfil', 'Modelo', 'Android', 'Estado', 'Último contato']}
+            onRowAction={(id) => router.push(`/devices/${encodeURIComponent(id)}`)}
+            rows={devices.map((device) => ({
+              id: device.id,
+              cells: [
+                <span key="n">
+                  {device.name}
+                  {device.hasOverride ? <span className="text-xs text-muted"> · override</span> : null}
+                </span>,
+                device.profileName ?? 'Padrão',
+                [device.manufacturer, device.model].filter(Boolean).join(' ') || '—',
+                device.androidVersion ?? '—',
+                <DeviceBadges key="b" device={device} />,
+                <When key="w" value={device.lastSeenAt} />
+              ]
+            }))}
+          />
         ) : (
-          <p className="muted">Nenhum dispositivo ainda. Gere um QR em &quot;Enrollment&quot; e provisione um aparelho.</p>
+          <Muted>Nenhum dispositivo ainda. Gere um QR em &quot;Enrollment&quot; e provisione um aparelho.</Muted>
         )}
       </Panel>
     </>

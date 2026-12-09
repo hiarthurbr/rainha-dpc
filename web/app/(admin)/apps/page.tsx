@@ -2,7 +2,8 @@
 
 import { upload } from '@vercel/blob/client';
 import { useState } from 'react';
-import { ActionButton, Badge, Loading, PageHead, Panel, useToast } from '@/components/ui';
+import { Tabs } from '@heroui/react';
+import { ActionButton, Badge, DataTable, Grid, Loading, Muted, Notice, PageHead, Panel, TextInput, useToast } from '@/components/ui';
 import { api, errorText, getCsrf, useLoad } from '@/lib/client';
 
 type AppRow = {
@@ -88,91 +89,98 @@ export default function AppsPage() {
       <PageHead title="Aplicativos">
         APKs disponíveis para instalação remota. Instalar um app no aparelho não o libera: inclua o pacote na lista de permitidos da política.
       </PageHead>
-      <div className="grid">
+      <Grid>
         <Panel title="Adicionar APK">
           {data.blobEnabled ? (
-            <div className="tabs" role="tablist">
-              <button type="button" role="tab" aria-selected={mode === 'blob'} className={mode === 'blob' ? 'active' : ''} onClick={() => setSource('blob')}>
-                Enviar arquivo
-              </button>
-              <button type="button" role="tab" aria-selected={mode === 'external'} className={mode === 'external' ? 'active' : ''} onClick={() => setSource('external')}>
-                URL externa
-              </button>
-            </div>
+            <Tabs selectedKey={mode} onSelectionChange={(key) => setSource(key === 'external' ? 'external' : 'blob')}>
+              <Tabs.ListContainer>
+                <Tabs.List aria-label="Origem do APK">
+                  <Tabs.Tab id="blob">
+                    Enviar arquivo
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                  <Tabs.Tab id="external">
+                    URL externa
+                    <Tabs.Indicator />
+                  </Tabs.Tab>
+                </Tabs.List>
+              </Tabs.ListContainer>
+            </Tabs>
           ) : (
-            <p className="notice info">
+            <Notice status="accent">
               O envio de arquivos exige o Vercel Blob (variável BLOB_READ_WRITE_TOKEN). Enquanto isso, registre o APK por uma URL https.
-            </p>
+            </Notice>
           )}
           {mode === 'blob' ? (
-            <>
-              <label htmlFor="file">Arquivo .apk (até {(data.maxApkBytes / 1048576).toFixed(0)} MB)</label>
-              <input id="file" type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-            </>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="file" className="text-sm font-medium">
+                Arquivo .apk (até {(data.maxApkBytes / 1048576).toFixed(0)} MB)
+              </label>
+              <input
+                id="file"
+                type="file"
+                accept=".apk,application/vnd.android.package-archive"
+                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                className="block w-full rounded-[var(--field-radius,var(--radius))] border border-field-border bg-field-background px-3 py-2 text-sm file:mr-3 file:rounded file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-xs file:font-semibold file:uppercase file:tracking-wider file:text-accent-foreground"
+              />
+            </div>
           ) : (
-            <>
-              <label htmlFor="url">URL https do APK</label>
-              <input id="url" type="url" placeholder="https://exemplo.com/app.apk" value={url} onChange={(e) => setUrl(e.target.value)} />
-              <p className="muted small">O painel baixa o arquivo uma vez para calcular o SHA-256; o aparelho baixa direto desta URL e confere o hash.</p>
-            </>
+            <TextInput
+              label="URL https do APK"
+              type="url"
+              inputProps={{ placeholder: 'https://exemplo.com/app.apk' }}
+              description="O painel baixa o arquivo uma vez para calcular o SHA-256; o aparelho baixa direto desta URL e confere o hash."
+              value={url}
+              onChange={setUrl}
+            />
           )}
-          <label htmlFor="pkg">Nome do pacote</label>
-          <input id="pkg" type="text" placeholder="com.exemplo.pos" value={packageName} onChange={(e) => setPackageName(e.target.value)} />
-          <label htmlFor="label">Rótulo</label>
-          <input id="label" type="text" placeholder="POS" value={label} onChange={(e) => setLabel(e.target.value)} />
-          <div className="row">
-            <div>
-              <label htmlFor="version">Versão</label>
-              <input id="version" type="text" placeholder="1.2.0" value={versionName} onChange={(e) => setVersionName(e.target.value)} />
-            </div>
-            <div>
-              <label htmlFor="code">Código da versão</label>
-              <input id="code" type="number" min={0} placeholder="12" value={versionCode} onChange={(e) => setVersionCode(e.target.value)} />
-            </div>
+          <TextInput label="Nome do pacote" inputProps={{ placeholder: 'com.exemplo.pos' }} value={packageName} onChange={setPackageName} />
+          <TextInput label="Rótulo" inputProps={{ placeholder: 'POS' }} value={label} onChange={setLabel} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <TextInput label="Versão" inputProps={{ placeholder: '1.2.0' }} value={versionName} onChange={setVersionName} />
+            <TextInput label="Código da versão" type="number" inputProps={{ min: 0, placeholder: '12' }} value={versionCode} onChange={setVersionCode} />
           </div>
-          <p className="muted small" role="status">{progress}</p>
-          <div className="actions">
-            <ActionButton className="brand" onAction={register}>Adicionar ao catálogo</ActionButton>
+          <p className="min-h-[1.2em] text-sm text-muted" role="status">{progress}</p>
+          <div>
+            <ActionButton onAction={register}>Adicionar ao catálogo</ActionButton>
           </div>
         </Panel>
 
         <Panel wide>
           {data.apps.length ? (
-            <table>
-              <thead>
-                <tr><th>Aplicativo</th><th>Pacote</th><th>Versão</th><th>Tamanho</th><th>Origem</th><th>SHA-256</th><th /></tr>
-              </thead>
-              <tbody>
-                {data.apps.map((app) => (
-                  <tr key={app.id}>
-                    <td>{app.label}</td>
-                    <td>{app.packageName}</td>
-                    <td>{app.versionName ?? app.versionCode ?? '—'}</td>
-                    <td>{(app.size / 1048576).toFixed(1)} MB</td>
-                    <td><Badge kind={app.storage === 'blob' ? 'info' : ''}>{app.storage === 'blob' ? 'Blob' : 'URL'}</Badge></td>
-                    <td><code className="small">{app.sha256.slice(0, 12)}…</code></td>
-                    <td>
-                      <ActionButton
-                        className="ghost small-btn"
-                        onAction={async () => {
-                          if (!confirm(`Excluir ${app.label} (${app.packageName}) do catálogo?`)) return;
-                          await api('DELETE', `/api/apps/${encodeURIComponent(app.id)}`);
-                          notify('Aplicativo removido do catálogo.');
-                          await reload();
-                        }}
-                      >
-                        Excluir
-                      </ActionButton>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              label="Catálogo de aplicativos"
+              columns={['Aplicativo', 'Pacote', 'Versão', 'Tamanho', 'Origem', 'SHA-256', '']}
+              rows={data.apps.map((app) => ({
+                id: app.id,
+                cells: [
+                  app.label,
+                  app.packageName,
+                  app.versionName ?? app.versionCode ?? '—',
+                  `${(app.size / 1048576).toFixed(1)} MB`,
+                  <Badge key="o" kind={app.storage === 'blob' ? 'info' : ''}>{app.storage === 'blob' ? 'Blob' : 'URL'}</Badge>,
+                  <code key="h" className="text-xs">{app.sha256.slice(0, 12)}…</code>,
+                  <ActionButton
+                    key="d"
+                    size="sm"
+                    variant="ghost"
+                    onAction={async () => {
+                      if (!confirm(`Excluir ${app.label} (${app.packageName}) do catálogo?`)) return;
+                      await api('DELETE', `/api/apps/${encodeURIComponent(app.id)}`);
+                      notify('Aplicativo removido do catálogo.');
+                      await reload();
+                    }}
+                  >
+                    Excluir
+                  </ActionButton>
+                ]
+              }))}
+            />
           ) : (
-            <p className="muted">Catálogo vazio.</p>
+            <Muted>Catálogo vazio.</Muted>
           )}
         </Panel>
-      </div>
+      </Grid>
     </>
   );
 }

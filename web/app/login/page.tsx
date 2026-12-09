@@ -2,6 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
+import { Button, Spinner } from '@heroui/react';
+import { Notice, TextInput } from '@/components/ui';
 import { api, errorText, setCsrf } from '@/lib/client';
 
 export default function LoginPage() {
@@ -56,55 +58,62 @@ export default function LoginPage() {
 
   const setupMode = mode === 'setup';
   return (
-    <div className="auth">
-      <section className="auth-hero" aria-hidden="true">
+    <div className="grid min-h-screen flex-1 grid-cols-1 md:grid-cols-[1.1fr_1fr]">
+      <section className="auth-hero flex min-h-[220px] flex-col justify-between p-7 text-white md:p-12" aria-hidden="true">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/brand/logo.svg" alt="" />
+        <img src="/brand/logo.svg" alt="" className="h-auto w-[min(300px,70%)] brightness-0 invert" />
         <div>
-          <div className="eyebrow">Gestão de dispositivos</div>
-          <h1>Painel dos aparelhos da Rainha das Sete</h1>
-          <p>Políticas, aplicativos e comandos para os dispositivos Android da operação, em um só lugar.</p>
+          <div className="eyebrow !text-white/75">Gestão de dispositivos</div>
+          <h1 className="max-w-[14ch] text-[26px] font-semibold leading-[1.1] tracking-tight md:text-4xl">Painel dos aparelhos da Rainha das Sete</h1>
+          <p className="mt-3.5 max-w-[42ch] text-[15px] text-white/80">
+            Políticas, aplicativos e comandos para os dispositivos Android da operação, em um só lugar.
+          </p>
         </div>
       </section>
-      <section className="auth-form">
-        <form onSubmit={submit} aria-labelledby="auth-title">
-          <h2 id="auth-title">{setupMode ? 'Criar primeiro administrador' : 'Entrar'}</h2>
-          <p className="muted">
-            {setupMode
-              ? 'Ainda não há administradores. Use o SETUP_TOKEN definido nas variáveis de ambiente do projeto.'
-              : 'Acesse com sua conta de administrador.'}
-          </p>
-          <label htmlFor="username">Usuário</label>
-          <input id="username" type="text" autoComplete="username" required value={username} onChange={(e) => setUsername(e.target.value)} />
-          <label htmlFor="password">Senha</label>
-          <input
-            id="password"
+      <section className="flex items-center justify-center bg-surface p-8">
+        <form onSubmit={submit} aria-labelledby="auth-title" className="flex w-full max-w-sm flex-col gap-4">
+          <div>
+            <h2 id="auth-title" className="text-[22px] font-semibold tracking-tight">
+              {setupMode ? 'Criar primeiro administrador' : 'Entrar'}
+            </h2>
+            <p className="mt-1 text-sm text-muted">
+              {setupMode
+                ? 'Ainda não há administradores. Use o SETUP_TOKEN definido nas variáveis de ambiente do projeto.'
+                : 'Acesse com sua conta de administrador.'}
+            </p>
+          </div>
+          <TextInput label="Usuário" autoComplete="username" isRequired value={username} onChange={setUsername} />
+          <TextInput
+            label="Senha"
             type="password"
             autoComplete={setupMode ? 'new-password' : 'current-password'}
-            required
+            isRequired
             minLength={setupMode ? 12 : undefined}
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={setPassword}
           />
           {setupMode ? (
             <>
-              <label htmlFor="confirm">Confirmar senha (mín. 12 caracteres)</label>
-              <input id="confirm" type="password" autoComplete="new-password" required value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-              <label htmlFor="setup-token">Token de configuração</label>
-              <input id="setup-token" type="password" autoComplete="off" required value={setupToken} onChange={(e) => setSetupToken(e.target.value)} />
+              <TextInput label="Confirmar senha (mín. 12 caracteres)" type="password" autoComplete="new-password" isRequired value={confirm} onChange={setConfirm} />
+              <TextInput label="Token de configuração" type="password" autoComplete="off" isRequired value={setupToken} onChange={setSetupToken} />
               {setup && !setup.setupEnabled ? (
-                <p className="notice" style={{ marginTop: 12 }}>
-                  SETUP_TOKEN não está definido neste projeto. Defina-o nas variáveis de ambiente e publique de novo.
-                </p>
+                <Notice>SETUP_TOKEN não está definido neste projeto. Defina-o nas variáveis de ambiente e publique de novo.</Notice>
               ) : null}
             </>
           ) : null}
-          <button type="submit" className="brand" disabled={busy}>
-            {busy ? 'Aguarde…' : setupMode ? 'Criar e entrar' : 'Entrar'}
-          </button>
-          <div className="error" role="alert">{error}</div>
+          <Button type="submit" fullWidth isPending={busy}>
+            {({ isPending }) => (
+              <>
+                {isPending ? <Spinner color="current" size="sm" /> : null}
+                {isPending ? 'Aguarde…' : setupMode ? 'Criar e entrar' : 'Entrar'}
+              </>
+            )}
+          </Button>
+          <div className="min-h-[1.2em] text-sm font-semibold text-danger" role="alert">{error}</div>
           {setup?.needsSetup && !setupMode ? (
-            <p className="small"><button type="button" className="ghost small-btn" onClick={() => setMode('setup')}>Criar primeiro administrador</button></p>
+            <Button type="button" variant="ghost" size="sm" onPress={() => setMode('setup')}>
+              Criar primeiro administrador
+            </Button>
           ) : null}
         </form>
       </section>

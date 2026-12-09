@@ -1,6 +1,6 @@
 # Painel e API de gestão Rainha DPC (Next.js · Vercel)
 
-Aplicação **Next.js 16** (App Router) que reúne o painel de administração, com o tema e a marca da Rainha das Sete, e a API que o app Android usa. Foi feita para rodar na **Vercel**: sem disco local, com Postgres para os dados e Vercel Blob para os APKs.
+Aplicação **Next.js 16** (App Router) que reúne o painel de administração, com a marca da Rainha das Sete e interface em **[HeroUI](https://heroui.com/) v3** (Tailwind CSS 4; os tokens de cor e raio ficam em `app/globals.css`), e a API que o app Android usa. Foi feita para rodar na **Vercel**: sem disco local, com Postgres para os dados e Vercel Blob para os APKs.
 
 | Peça | Onde | Observação |
 |---|---|---|

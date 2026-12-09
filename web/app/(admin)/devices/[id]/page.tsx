@@ -2,7 +2,7 @@
 
 import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { ActionButton, BackLink, Badge, DeviceBadges, Loading, PageHead, Panel, useToast, When } from '@/components/ui';
+import { ActionButton, BackLink, Badge, DataTable, DeviceBadges, Grid, Loading, Muted, PageHead, Panel, SelectInput, TextAreaInput, TextInput, useToast, When } from '@/components/ui';
 import { api, useLoad } from '@/lib/client';
 
 type DeviceDetail = {
@@ -82,9 +82,9 @@ export default function DevicePage() {
       >
         <span className="mono">{current.id}</span>
       </PageHead>
-      <div className="grid">
+      <Grid>
         <Panel title="Dispositivo">
-          <dl className="kv">
+          <dl className="kv text-sm">
             <dt>Fabricante / modelo</dt><dd>{[current.manufacturer, current.model].filter(Boolean).join(' ') || '—'}</dd>
             <dt>Android</dt><dd>{current.androidVersion ? `${current.androidVersion} (API ${current.sdkInt ?? '?'})` : '—'}</dd>
             <dt>Perfil</dt><dd>{current.profileName ?? 'Padrão (política global)'}</dd>
@@ -93,32 +93,30 @@ export default function DevicePage() {
             <dt>Política aplicada</dt><dd className="mono">{current.appliedRevision ?? 'nenhuma'}</dd>
             <dt>Política esperada</dt><dd className="mono">{current.effectiveRevision}</dd>
           </dl>
-          <label htmlFor="name">Nome</label>
-          <input id="name" type="text" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+          <TextInput label="Nome" maxLength={100} value={name} onChange={setName} />
           {current.retired ? null : (
-            <>
-              <label htmlFor="profile">Perfil de política</label>
-              <div className="row">
-                <select id="profile" value={profileId} onChange={(e) => setProfileId(e.target.value)}>
-                  <option value="">Padrão (política global)</option>
-                  {(profiles.data?.profiles ?? []).map((profile) => (
-                    <option key={profile.id} value={profile.id}>{profile.name}</option>
-                  ))}
-                </select>
-                <ActionButton
-                  className="ghost"
-                  onAction={async () => {
-                    await api('PUT', `${path}/profile`, { profileId: profileId || null });
-                    notify('Perfil aplicado. O dispositivo receberá a política no próximo check-in.');
-                    await device.reload();
-                  }}
-                >
-                  Aplicar perfil
-                </ActionButton>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[200px] flex-1">
+                <SelectInput
+                  label="Perfil de política"
+                  value={profileId}
+                  onChange={setProfileId}
+                  options={[{ id: '', label: 'Padrão (política global)' }, ...(profiles.data?.profiles ?? []).map((profile) => ({ id: profile.id, label: profile.name }))]}
+                />
               </div>
-            </>
+              <ActionButton
+                variant="secondary"
+                onAction={async () => {
+                  await api('PUT', `${path}/profile`, { profileId: profileId || null });
+                  notify('Perfil aplicado. O dispositivo receberá a política no próximo check-in.');
+                  await device.reload();
+                }}
+              >
+                Aplicar perfil
+              </ActionButton>
+            </div>
           )}
-          <div className="actions">
+          <div className="flex flex-wrap gap-3">
             <ActionButton
               onAction={async () => {
                 await api('PATCH', path, { name });
@@ -130,7 +128,7 @@ export default function DevicePage() {
             </ActionButton>
             {current.retired ? null : (
               <ActionButton
-                className="danger"
+                variant="danger"
                 onAction={async () => {
                   if (!confirm('Aposentar este dispositivo? Ele deixará de receber políticas e comandos.')) return;
                   await api('DELETE', path);
@@ -145,7 +143,7 @@ export default function DevicePage() {
         </Panel>
 
         <Panel title="Status reportado">
-          <dl className="kv">
+          <dl className="kv text-sm">
             <dt>Origem da política</dt><dd>{status.policySource ?? '—'}</dd>
             <dt>Alterações locais</dt><dd>{status.localChanges ? 'sim' : 'não'}</dd>
             <dt>Modo quiosque</dt><dd>{status.kioskActive ? 'ativo' : 'inativo'}</dd>
@@ -156,26 +154,30 @@ export default function DevicePage() {
         </Panel>
 
         <Panel title="Comandos">
-          <p className="muted small">Comandos são entregues no próximo check-in do dispositivo (normalmente até 15 minutos).</p>
-          <div className="actions">
+          <Muted>Comandos são entregues no próximo check-in do dispositivo (normalmente até 15 minutos).</Muted>
+          <div className="flex flex-wrap gap-2">
             {current.retired ? (
-              <span className="muted">Dispositivo aposentado.</span>
+              <span className="text-sm text-muted">Dispositivo aposentado.</span>
             ) : (
               COMMANDS.map(([type, label]) => (
-                <ActionButton key={type} className="ghost" onAction={() => send(type)}>{label}</ActionButton>
+                <ActionButton key={type} variant="secondary" onAction={() => send(type)}>{label}</ActionButton>
               ))
             )}
           </div>
-          <label htmlFor="install">Instalar aplicativo</label>
-          <div className="row">
-            <select id="install" value={appId} onChange={(e) => setAppId(e.target.value)}>
-              <option value="">{apps.length ? 'Escolha um aplicativo…' : 'Catálogo vazio — registre um APK em "Aplicativos"'}</option>
-              {apps.map((app) => (
-                <option key={app.id} value={app.id}>{`${app.label} · ${app.packageName} ${app.versionName ?? ''}`.trim()}</option>
-              ))}
-            </select>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[200px] flex-1">
+              <SelectInput
+                label="Instalar aplicativo"
+                value={appId}
+                onChange={setAppId}
+                options={[
+                  { id: '', label: apps.length ? 'Escolha um aplicativo…' : 'Catálogo vazio — registre um APK em "Aplicativos"' },
+                  ...apps.map((app) => ({ id: app.id, label: `${app.label} · ${app.packageName} ${app.versionName ?? ''}`.trim() }))
+                ]}
+              />
+            </div>
             <ActionButton
-              disabled={current.retired}
+              isDisabled={current.retired}
               onAction={async () => {
                 if (!appId) return notify('Escolha um aplicativo do catálogo.', true);
                 await send('install_app', { appId });
@@ -184,12 +186,13 @@ export default function DevicePage() {
               Instalar
             </ActionButton>
           </div>
-          <label htmlFor="uninstall">Desinstalar aplicativo (nome do pacote)</label>
-          <div className="row">
-            <input id="uninstall" type="text" placeholder="com.exemplo.app" value={uninstall} onChange={(e) => setUninstall(e.target.value)} />
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-[200px] flex-1">
+              <TextInput label="Desinstalar aplicativo (nome do pacote)" inputProps={{ placeholder: 'com.exemplo.app' }} value={uninstall} onChange={setUninstall} />
+            </div>
             <ActionButton
-              className="danger"
-              disabled={current.retired}
+              variant="danger"
+              isDisabled={current.retired}
               onAction={async () => {
                 if (!uninstall.trim()) return notify('Informe o nome do pacote.', true);
                 await send('uninstall_app', { packageName: uninstall.trim() });
@@ -202,35 +205,31 @@ export default function DevicePage() {
 
         <Panel title="Histórico de comandos" wide>
           {current.commands.length ? (
-            <table>
-              <thead>
-                <tr><th>Criado</th><th>Comando</th><th>Estado</th><th>Resultado</th></tr>
-              </thead>
-              <tbody>
-                {current.commands.map((command) => (
-                  <tr key={command.id}>
-                    <td><When value={command.createdAt} /></td>
-                    <td>{command.type}{command.payload.packageName ? ` · ${command.payload.packageName}` : ''}</td>
-                    <td>
-                      <Badge kind={command.status === 'succeeded' ? 'ok' : command.status === 'failed' ? 'bad' : 'warn'}>{command.status}</Badge>
-                    </td>
-                    <td>{command.resultMessage ?? ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              label="Histórico de comandos"
+              columns={['Criado', 'Comando', 'Estado', 'Resultado']}
+              rows={current.commands.map((command) => ({
+                id: command.id,
+                cells: [
+                  <When key="w" value={command.createdAt} />,
+                  `${command.type}${command.payload.packageName ? ` · ${command.payload.packageName}` : ''}`,
+                  <Badge key="s" kind={command.status === 'succeeded' ? 'ok' : command.status === 'failed' ? 'bad' : 'warn'}>{command.status}</Badge>,
+                  command.resultMessage ?? ''
+                ]
+              }))}
+            />
           ) : (
-            <p className="muted">Nenhum comando enviado.</p>
+            <Muted>Nenhum comando enviado.</Muted>
           )}
         </Panel>
 
         <Panel title="Override desta máquina">
-          <p className="muted small">
+          <Muted>
             JSON parcial mesclado sobre a política do perfil do aparelho (ou a global, se ele não tiver perfil). Use null para voltar ao valor
             do perfil. Ex.: {'{"allowedPackages": ["com.exemplo.pos"]}'}
-          </p>
-          <textarea className="mono" rows={8} spellCheck={false} aria-label="Override em JSON" value={override} onChange={(e) => setOverride(e.target.value)} />
-          <div className="actions">
+          </Muted>
+          <TextAreaInput label="Override em JSON" mono rows={8} value={override} onChange={setOverride} />
+          <div className="flex flex-wrap gap-3">
             <ActionButton
               onAction={async () => {
                 let body: unknown;
@@ -247,7 +246,7 @@ export default function DevicePage() {
               Salvar override
             </ActionButton>
             <ActionButton
-              className="ghost"
+              variant="secondary"
               onAction={async () => {
                 await api('PUT', `${path}/override`, {});
                 notify('Override removido.');
@@ -265,7 +264,7 @@ export default function DevicePage() {
         <Panel title={`Aplicativos instalados (${current.installedPackages.length})`}>
           <pre>{current.installedPackages.join('\n') || 'Nenhum informado ainda.'}</pre>
         </Panel>
-      </div>
+      </Grid>
     </>
   );
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { Loading, PageHead, Panel, When } from '@/components/ui';
+import { DataTable, Loading, PageHead, Panel, When } from '@/components/ui';
 import { useLoad } from '@/lib/client';
 
 export default function AuditPage() {
@@ -10,21 +10,14 @@ export default function AuditPage() {
     <>
       <PageHead title="Auditoria">Últimas 200 ações administrativas e eventos de enrollment.</PageHead>
       <Panel>
-        <table>
-          <thead>
-            <tr><th>Quando</th><th>Quem</th><th>Ação</th><th>Alvo</th></tr>
-          </thead>
-          <tbody>
-            {data.entries.map((entry) => (
-              <tr key={entry.id}>
-                <td><When value={entry.createdAt} /></td>
-                <td>{entry.actor}</td>
-                <td>{entry.action}</td>
-                <td>{entry.target ?? ''}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          label="Auditoria"
+          columns={['Quando', 'Quem', 'Ação', 'Alvo']}
+          rows={data.entries.map((entry) => ({
+            id: String(entry.id),
+            cells: [<When key="w" value={entry.createdAt} />, entry.actor, entry.action, entry.target ?? '']
+          }))}
+        />
       </Panel>
     </>
   );
