@@ -3,7 +3,8 @@
 import { upload } from '@vercel/blob/client';
 import { useState } from 'react';
 import { Tabs } from '@heroui/react';
-import { ActionButton, Badge, DataTable, Grid, Loading, Muted, Notice, PageHead, Panel, TextInput, useToast } from '@/components/ui';
+import { IconBox } from '@/components/icons';
+import { ActionButton, Badge, EmptyState, DataTable, Grid, Loading, Muted, Notice, PageHead, Panel, TextInput, useToast } from '@/components/ui';
 import { api, errorText, getCsrf, useLoad } from '@/lib/client';
 
 type AppRow = {
@@ -146,7 +147,7 @@ export default function AppsPage() {
           </div>
         </Panel>
 
-        <Panel wide>
+        <Panel wide title="Catálogo" description="APKs que podem ser instalados nos aparelhos, por comando ou no enrollment.">
           {data.apps.length ? (
             <DataTable
               label="Catálogo de aplicativos"
@@ -177,7 +178,7 @@ export default function AppsPage() {
               }))}
             />
           ) : (
-            <Muted>Catálogo vazio.</Muted>
+            <EmptyState icon={<IconBox />} title="Catálogo vazio">Adicione um APK ao lado (por exemplo, o Chrome) para instalá-lo nos aparelhos.</EmptyState>
           )}
         </Panel>
       </Grid>

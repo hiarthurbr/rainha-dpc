@@ -9,7 +9,7 @@
 @layer theme {
   :root,
   [data-theme="light"] {
-    --background: oklch(0.975 0.003 250);
+    --background: oklch(0.968 0.004 240);
     --foreground: oklch(0.201 0.019 228.1);
     --surface: oklch(0.995 0 0);
     --surface-foreground: var(--foreground);
@@ -23,7 +23,7 @@
     --separator: oklch(0.92 0.003 228.8);
     --field-border: oklch(0.86 0.004 228.8);
     --field-border-width: 1px;
-    --radius: 0.25rem;
+    --radius: 0.5rem;
     --success: oklch(0.6 0.15 155);
     --success-foreground: oklch(0.991 0 0);
     --warning: oklch(0.78 0.15 75);
@@ -67,7 +67,11 @@
     text-transform: uppercase;
   }
   .card {
-    border-radius: calc(var(--radius) * 1.5);
+    border-radius: 14px;
+  }
+  .panel {
+    border: 1px solid var(--border);
+    box-shadow: 0 1px 2px rgb(13 24 29 / 0.04), 0 8px 24px -16px rgb(13 24 29 / 0.18);
   }
   .card__title {
     font-weight: 600;
@@ -119,3 +123,41 @@
 /* Linhas de tabela clicáveis (abrem o detalhe). */
 .table__row[data-clickable="true"],
 tr[data-clickable="true"] { cursor: pointer; }
+
+/* Fundo suave com um brilho da marca no canto, para o conteúdo não ficar chapado. */
+body {
+  background:
+    radial-gradient(900px 420px at 100% -10%, color-mix(in oklab, var(--accent) 7%, transparent), transparent 70%),
+    var(--background);
+}
+
+/* Disclosure nativo (seções avançadas) com a mesma cara dos cartões. */
+details.fold > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold[open] > summary .chev { transform: rotate(90deg); }
+.chev { transition: transform 0.15s ease; }
+
+/* Cartão selecionável (apps no enrollment, filtros). */
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+.pick:hover { border-color: var(--field-border); }
+.pick[data-on="true"] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 6%, var(--surface));
+}

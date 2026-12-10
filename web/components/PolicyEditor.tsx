@@ -33,7 +33,7 @@ export function PolicyEditor({ form, onChange }: { form: PolicyForm; onChange: (
   return (
     <>
       <Panel title="Aplicativos permitidos">
-        <Muted>Um nome de pacote por linha (ex.: com.android.chrome — o Chrome só aparece se estiver instalado no aparelho; suba o APK dele em Aplicativos e instale pelo enrollment). O launcher de casa e o próprio DPC são sempre mantidos.</Muted>
+        <Muted>Um nome de pacote por linha (ex.: com.android.chrome). O launcher de casa e o próprio DPC são sempre mantidos.</Muted>
         <TextAreaInput label="Pacotes permitidos" mono rows={9} value={form.allowed} onChange={(value) => set('allowed', value)} />
         <div className="flex flex-wrap items-center gap-2">
           <ActionButton size="sm" variant="secondary" isDisabled={!missingDefaults.length} onAction={() => addPackages(suggestions?.defaults ?? [])}>
@@ -46,9 +46,15 @@ export function PolicyEditor({ form, onChange }: { form: PolicyForm; onChange: (
             <span className="text-sm font-medium">Sugestões (apps do catálogo e instalados nos aparelhos)</span>
             <div className="flex flex-wrap gap-2">
               {[...options].filter(([packageName]) => !current.has(packageName)).map(([packageName, label]) => (
-                <ActionButton key={packageName} size="sm" variant="ghost" onAction={() => addPackages([packageName])}>
+                <button
+                  key={packageName}
+                  type="button"
+                  title={packageName}
+                  onClick={() => addPackages([packageName])}
+                  className="rounded-full border border-border bg-surface px-3 py-1 font-mono text-xs text-foreground transition-colors hover:border-accent hover:bg-accent/5 hover:text-accent"
+                >
                   + {label}
-                </ActionButton>
+                </button>
               ))}
             </div>
           </div>

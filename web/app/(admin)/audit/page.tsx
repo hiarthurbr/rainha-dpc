@@ -8,7 +8,7 @@ export default function AuditPage() {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <PageHead title="Auditoria">Últimas 200 ações administrativas e eventos de enrollment.</PageHead>
+      <PageHead title="Auditoria" eyebrow="Sistema">Últimas 200 ações administrativas e eventos de enrollment.</PageHead>
       <Panel>
         <DataTable
           label="Auditoria"

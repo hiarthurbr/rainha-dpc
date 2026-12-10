@@ -84,13 +84,13 @@ export function Badge({ kind = '', children }: { kind?: BadgeKind; children: Rea
   );
 }
 
-export function PageHead({ title, children, actions }: { title: string; children?: ReactNode; actions?: ReactNode }) {
+export function PageHead({ title, children, actions, eyebrow }: { title: string; children?: ReactNode; actions?: ReactNode; eyebrow?: string }) {
   return (
-    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <div className="eyebrow">Rainha das Sete</div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {children ? <p className="mt-1.5 max-w-3xl text-sm text-muted">{children}</p> : null}
+    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <div className="eyebrow">{eyebrow ?? 'Rainha das Sete'}</div>
+        <h1 className="text-[28px] font-semibold leading-tight tracking-tight">{title}</h1>
+        {children ? <p className="mt-1.5 max-w-3xl text-[15px] text-muted">{children}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
@@ -99,19 +99,47 @@ export function PageHead({ title, children, actions }: { title: string; children
 
 /** Grade das páginas: cartões lado a lado, `wide` ocupa a linha inteira. */
 export function Grid({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">{children}</div>;
+  return <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">{children}</div>;
 }
 
-export function Panel({ title, wide, children }: { title?: string; wide?: boolean; children: ReactNode }) {
+export function Panel({
+  title,
+  description,
+  actions,
+  wide,
+  children
+}: {
+  title?: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+  wide?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <Card className={wide ? 'col-span-full' : undefined}>
+    <Card className={`panel ${wide ? 'col-span-full' : ''}`}>
       {title ? (
-        <Card.Header>
-          <Card.Title>{title}</Card.Title>
+        <Card.Header className="flex-row items-start justify-between gap-3">
+          <div className="min-w-0">
+            <Card.Title className="text-base">{title}</Card.Title>
+            {description ? <p className="mt-0.5 text-[13px] font-normal text-muted">{description}</p> : null}
+          </div>
+          {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
         </Card.Header>
       ) : null}
       <Card.Content className="flex flex-col gap-4">{children}</Card.Content>
     </Card>
+  );
+}
+
+/** Estado vazio com ícone e, se houver, a ação que resolve. */
+export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-6 py-9 text-center">
+      <span className="grid size-12 place-items-center rounded-full bg-accent/10 text-2xl text-accent">{icon}</span>
+      <strong className="mt-1 text-[15px] font-semibold">{title}</strong>
+      {children ? <p className="max-w-sm text-sm text-muted">{children}</p> : null}
+      {action ? <div className="mt-2">{action}</div> : null}
+    </div>
   );
 }
 

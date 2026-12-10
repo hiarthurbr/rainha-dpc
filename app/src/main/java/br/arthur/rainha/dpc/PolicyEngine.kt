@@ -133,7 +133,10 @@ object PolicyEngine {
         val blocked: Set<String> = if (!config.blockUnlistedApps) {
             emptySet()
         } else {
-            context.packageManager.getInstalledApplications(0)
+            // Apps hidden by an earlier run are no longer listed by getInstalledApplications(0) (hidden means "not
+            // installed for this user"), so they must be carried over or the next run would show them again.
+            val stillBlocked = state.hiddenByPolicy.filter { it !in allowed && it !in protected }
+            stillBlocked.toSet() + context.packageManager.getInstalledApplications(0)
                 .asSequence()
                 .map { it.packageName to it.flags }
                 .filter { (packageName, flags) ->

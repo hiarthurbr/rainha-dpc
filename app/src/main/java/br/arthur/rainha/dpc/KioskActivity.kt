@@ -57,7 +57,7 @@ class KioskActivity : Activity() {
 
         available.forEach { info ->
             val packageName = info.activityInfo.packageName
-            content.addView(Ui.appRow(this, info.loadIcon(packageManager), info.loadLabel(packageManager).toString(), packageName) {
+            content.addView(Ui.appRow(this, info.loadIcon(packageManager), info.loadLabel(packageManager).toString()) {
                 val launch = packageManager.getLaunchIntentForPackage(packageName)
                 if (launch == null) {
                     toast("Não há tela inicial para $packageName")

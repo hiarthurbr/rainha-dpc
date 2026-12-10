@@ -235,8 +235,8 @@ object Ui {
             .apply { bottomMargin = dp(context, 8) }
     }
 
-    /** Clickable row used by the home screen: app icon, name and package, with a ripple. */
-    fun appRow(context: Context, icon: Drawable?, name: String, packageName: String, onClick: () -> Unit): View {
+    /** Clickable row used by the home screen: app icon and name only, with a ripple. */
+    fun appRow(context: Context, icon: Drawable?, name: String, onClick: () -> Unit): View {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -247,11 +247,33 @@ object Ui {
             setOnClickListener { onClick() }
         }
         row.addView(ImageView(context).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams(dp(context, 44), dp(context, 44)))
-        val labels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        labels.addView(text(context, name, 16f, bold = true))
-        labels.addView(text(context, packageName, 11f, muted = true))
-        row.addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(context, 14) })
+        row.addView(text(context, name, 16f, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(context, 14) })
         row.addView(text(context, "›", 24f, muted = true))
         return row
+    }
+
+    /** Same card as [appRow], with a checkbox at the end: tapping anywhere on the row toggles it (when enabled). */
+    fun appCheckRow(context: Context, icon: Drawable?, name: String, checked: Boolean): Pair<View, CheckBox> {
+        val check = CheckBox(context).apply {
+            isChecked = checked
+            buttonTintList = ColorStateList.valueOf(color(context, R.color.brand))
+            isClickable = false
+            isFocusable = false
+        }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = ripple(context, rounded(color(context, R.color.surface), 6, context, color(context, R.color.rule)))
+            setPadding(dp(context, 14), dp(context, 8), dp(context, 10), dp(context, 8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { if (check.isEnabled) check.toggle() }
+        }
+        row.addView(ImageView(context).apply { setImageDrawable(icon) }, LinearLayout.LayoutParams(dp(context, 40), dp(context, 40)))
+        row.addView(text(context, name, 16f, bold = true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(context, 14) })
+        row.addView(check)
+        return row to check
     }
 }

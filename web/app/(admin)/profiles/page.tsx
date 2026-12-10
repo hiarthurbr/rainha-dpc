@@ -2,7 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { ActionButton, DataTable, Grid, Loading, Muted, PageHead, Panel, TextInput, useToast, When } from '@/components/ui';
+import { IconLayers } from '@/components/icons';
+import { ActionButton, DataTable, EmptyState, Grid, Loading, Muted, PageHead, Panel, TextInput, useToast, When } from '@/components/ui';
 import { api, useLoad } from '@/lib/client';
 
 type ProfileRow = {
@@ -45,7 +46,7 @@ export default function ProfilesPage() {
             </ActionButton>
           </div>
         </Panel>
-        <Panel wide>
+        <Panel wide title="Perfis" description="Clique em um perfil para editar a política dele.">
           {profiles.length ? (
             <DataTable
               label="Perfis"
@@ -64,7 +65,7 @@ export default function ProfilesPage() {
               }))}
             />
           ) : (
-            <Muted>Nenhum perfil ainda.</Muted>
+            <EmptyState icon={<IconLayers />} title="Nenhum perfil ainda">Crie um perfil para dar regras diferentes a grupos de aparelhos.</EmptyState>
           )}
         </Panel>
       </Grid>

@@ -176,6 +176,8 @@ object DeviceAgent {
         return context.packageManager.getInstalledApplications(0)
             .filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 || it.packageName in launchable }
             .map { it.packageName }
+            .plus(LocalState(context).hiddenByPolicy)
+            .distinct()
             .sorted()
             .take(2000)
     }

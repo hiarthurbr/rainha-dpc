@@ -94,6 +94,11 @@ class AdminActivity : Activity() {
         if (state.isEnrolled) {
             management.addView(button("Sincronizar agora", Ui.Kind.PRIMARY) { syncNow() })
         }
+        if (state.isEnrolled) {
+            management.addView(button(if (ConfigStore.hasLocalChanges(this)) "Descartar alterações locais e ressincronizar" else "Ressincronizar com a política do servidor", Ui.Kind.GHOST) {
+                confirmDiscardLocalChanges()
+            })
+        }
         management.addView(button("Configurar Wi-Fi") {
             startActivity(android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS))
         })
@@ -109,21 +114,20 @@ class AdminActivity : Activity() {
 
         val apps = card(content, "Aplicativos permitidos")
         apps.addView(text(
-            "Somente os aplicativos marcados ficam disponíveis. Os demais são ocultados do aparelho. " +
+            "Marque os aplicativos que ficam disponíveis. Os demais são ocultados do aparelho (o sistema os mostra como \"não instalado para este usuário\"). " +
                 "O launcher ${PolicyEngine.KVAESITSO_PACKAGE} e este administrador são sempre mantidos.",
             13f, muted = true
         ))
         blockUnlisted = checkbox("Bloquear todos os aplicativos não listados", config.blockUnlistedApps)
         apps.addView(blockUnlisted)
-        InstalledApps.launchableApps(this).forEach { info ->
-            val packageName = info.activityInfo.packageName
-            if (packageName == PolicyEngine.KVAESITSO_PACKAGE) return@forEach
-            val check = checkbox("${info.loadLabel(packageManager)}  ($packageName)", config.allowedPackages.contains(packageName))
-            appChecks[packageName] = check
-            apps.addView(check)
+        editable += blockUnlisted
+        InstalledApps.manageableApps(this).forEach { app ->
+            if (app.packageName == PolicyEngine.KVAESITSO_PACKAGE) return@forEach
+            val (row, check) = Ui.appCheckRow(this, app.icon, app.label, config.allowedPackages.contains(app.packageName))
+            appChecks[app.packageName] = check
+            content.addView(row, spaced(0, 8))
             editable += check
         }
-        editable += blockUnlisted
 
         val chrome = card(content, "Chrome")
         homepage = editText("https://portal.exemplo.com", config.chromeHomepage, multiline = false).also {
@@ -171,6 +175,7 @@ class AdminActivity : Activity() {
             it.alpha = if (canEdit) 1f else 0.5f
         }
         editable.forEach { it.isEnabled = canEdit }
+        appChecks.values.forEach { (it.parent as? View)?.alpha = if (canEdit) 1f else 0.6f }
         content.addView(button("Voltar ao início", Ui.Kind.GHOST) { finish() })
     }
 
@@ -191,6 +196,24 @@ class AdminActivity : Activity() {
             toast(message)
             render()
         }
+    }
+
+    /** Drops what was changed on this device and pulls the server's policy again, whatever revision was applied. */
+    private fun confirmDiscardLocalChanges() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Descartar alterações locais?")
+            .setMessage("As alterações feitas nesta tela serão perdidas e a política do servidor será aplicada novamente.")
+            .setPositiveButton("Descartar e ressincronizar") { _, _ ->
+                // Without an applied revision the server always sends its policy, which replaces the local one.
+                LocalState(this).appliedRevision = null
+                toast("Sincronizando…")
+                Sync.syncNowAsync(this) { message ->
+                    toast(message)
+                    render()
+                }
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     /** Connects (or reconnects) this device to a management server with a new single-use enrollment token. */

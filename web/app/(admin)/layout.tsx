@@ -3,17 +3,40 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { ActionButton, Loading } from '@/components/ui';
+import {
+  IconBox,
+  IconClose,
+  IconDevices,
+  IconHome,
+  IconLayers,
+  IconLogout,
+  IconMenu,
+  IconQr,
+  IconScroll,
+  IconShield
+} from '@/components/icons';
+import { Loading } from '@/components/ui';
 import { api, ApiError, errorText, setCsrf } from '@/lib/client';
 
-const NAV: Array<[string, string]> = [
-  ['/', 'Visão geral'],
-  ['/devices', 'Dispositivos'],
-  ['/profiles', 'Perfis'],
-  ['/enrollment', 'Enrollment'],
-  ['/policy', 'Política global'],
-  ['/apps', 'Aplicativos'],
-  ['/audit', 'Auditoria']
+type NavItem = { href: string; label: string; icon: (props: { className?: string }) => ReactNode };
+const NAV: Array<{ group: string; items: NavItem[] }> = [
+  {
+    group: 'Operação',
+    items: [
+      { href: '/', label: 'Visão geral', icon: IconHome },
+      { href: '/devices', label: 'Dispositivos', icon: IconDevices },
+      { href: '/enrollment', label: 'Enrollment', icon: IconQr }
+    ]
+  },
+  {
+    group: 'Configuração',
+    items: [
+      { href: '/profiles', label: 'Perfis', icon: IconLayers },
+      { href: '/policy', label: 'Política global', icon: IconShield },
+      { href: '/apps', label: 'Aplicativos', icon: IconBox }
+    ]
+  },
+  { group: 'Sistema', items: [{ href: '/audit', label: 'Auditoria', icon: IconScroll }] }
 ];
 
 const SessionContext = createContext<{ username: string } | null>(null);
@@ -28,6 +51,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [session, setSession] = useState<{ username: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -46,6 +70,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Ao navegar no celular, fecha o menu.
+  useEffect(() => setOpen(false), [pathname]);
+
   if (!session) {
     return (
       <main className="mx-auto w-full max-w-6xl flex-1 p-6">
@@ -54,54 +81,93 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     );
   }
 
+  const current = NAV.flatMap((group) => group.items).find((item) => isActive(pathname, item.href));
+
   return (
     <SessionContext.Provider value={session}>
-      <header className="sticky top-0 z-10 border-b-[3px] border-accent bg-[#0d181d] text-white">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-7 gap-y-2 px-5 py-2 md:flex-nowrap md:py-0">
-          <Link href="/" className="flex items-center gap-3" aria-label="Rainha das Sete — início">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/brand/logo.svg" alt="" className="block h-10 w-auto brightness-0 invert" />
-            <span className="flex flex-col border-l border-white/25 pl-3 leading-tight">
-              <strong className="text-[13px] font-semibold tracking-wide">Rainha das Sete</strong>
-              <span className="text-[10px] uppercase tracking-[0.2em] text-white/60">Gestão de dispositivos</span>
-            </span>
-          </Link>
-          <nav className="order-3 -mb-[3px] flex w-full flex-wrap gap-1 md:order-none md:w-auto md:flex-1" aria-label="Principal">
-            {NAV.map(([href, label]) => (
-              <Link
-                key={href}
-                href={href}
-                aria-current={isActive(pathname, href) ? 'page' : undefined}
-                className={
-                  'border-b-[3px] px-2.5 pb-2 pt-2 text-sm font-medium transition-colors md:pb-[19px] md:pt-[22px] ' +
-                  (isActive(pathname, href) ? 'border-accent text-white' : 'border-transparent text-white/75 hover:text-white')
-                }
-              >
-                {label}
-              </Link>
+      <div className="flex min-h-screen flex-1">
+        {open ? <button aria-label="Fechar menu" className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setOpen(false)} /> : null}
+
+        <aside
+          className={
+            'fixed inset-y-0 left-0 z-40 flex w-[272px] flex-col bg-[#0d181d] text-white transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ' +
+            (open ? 'translate-x-0' : '-translate-x-full')
+          }
+        >
+          <div className="flex items-center justify-between px-6 pb-5 pt-6">
+            <Link href="/" className="flex flex-col gap-2" aria-label="Rainha das Sete — início">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/logo.svg" alt="" className="block h-11 w-auto self-start brightness-0 invert" />
+              <span className="text-[10px] font-medium uppercase tracking-[0.22em] text-white/55">Gestão de dispositivos</span>
+            </Link>
+            <button className="grid size-9 place-items-center rounded-lg text-xl text-white/70 hover:bg-white/10 lg:hidden" aria-label="Fechar menu" onClick={() => setOpen(false)}>
+              <IconClose />
+            </button>
+          </div>
+          <div className="mx-6 h-[3px] w-10 rounded-full bg-accent" />
+
+          <nav className="mt-6 flex-1 overflow-y-auto px-3" aria-label="Principal">
+            {NAV.map((group) => (
+              <div key={group.group} className="mb-5">
+                <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/40">{group.group}</div>
+                <ul className="flex flex-col gap-0.5">
+                  {group.items.map(({ href, label, icon: Icon }) => {
+                    const active = isActive(pathname, href);
+                    return (
+                      <li key={href}>
+                        <Link
+                          href={href}
+                          aria-current={active ? 'page' : undefined}
+                          className={
+                            'group relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] font-medium transition-colors ' +
+                            (active ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white')
+                          }
+                        >
+                          {active ? <span className="absolute -left-3 top-2 bottom-2 w-1 rounded-r-full bg-accent" /> : null}
+                          <Icon className={'text-[19px] ' + (active ? 'text-white' : 'text-white/55 group-hover:text-white/80')} />
+                          {label}
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm text-white/75">
-            <span>{session.username}</span>
-            <ActionButton
-              size="sm"
-              variant="outline"
-              className="border-white/35 text-white hover:bg-white/10"
-              onAction={async () => {
+
+          <div className="m-3 flex items-center gap-3 rounded-xl bg-white/[0.06] p-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-sm font-semibold uppercase">{session.username.slice(0, 1)}</span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate text-sm font-medium">{session.username}</div>
+              <div className="text-[11px] text-white/50">Administrador</div>
+            </div>
+            <button
+              className="grid size-9 place-items-center rounded-lg text-lg text-white/70 hover:bg-white/10 hover:text-white"
+              aria-label="Sair"
+              title="Sair"
+              onClick={async () => {
                 await api('POST', '/api/auth/logout', {});
                 setCsrf('');
                 router.replace('/login');
               }}
             >
-              Sair
-            </ActionButton>
+              <IconLogout />
+            </button>
           </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-border bg-surface/90 px-4 py-3 backdrop-blur lg:hidden">
+            <button className="grid size-10 place-items-center rounded-lg text-xl hover:bg-default" aria-label="Abrir menu" onClick={() => setOpen(true)}>
+              <IconMenu />
+            </button>
+            <strong className="text-[15px] font-semibold">{current?.label ?? 'Rainha das Sete'}</strong>
+          </header>
+          <main className="mx-auto w-full max-w-[1180px] flex-1 px-5 pb-16 pt-8 lg:px-10 lg:pt-10" aria-live="polite">
+            {children}
+          </main>
         </div>
-      </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-5 pb-16 pt-7" aria-live="polite">
-        {children}
-      </main>
-      <footer className="p-5 text-center text-[11px] uppercase tracking-[0.14em] text-muted">Rainha das Sete · Dispositivos gerenciados</footer>
+      </div>
     </SessionContext.Provider>
   );
 }
