@@ -19,7 +19,7 @@ export default function EnrollmentPage() {
   const enrollments = useLoad<{ enrollments: EnrollmentRow[] }>('/api/enrollments');
   const releaseLoad = useLoad<Release>('/api/settings/dpc-release');
   const profiles = useLoad<{ profiles: Array<{ id: string; name: string }> }>('/api/profiles');
-  const apps = useLoad<{ apps: Array<{ id: string; label: string; packageName: string; versionName: string | null }> }>('/api/apps');
+  const apps = useLoad<{ apps: Array<{ id: string; label: string; packageName: string; versionName: string | null; versionCode: number | null; createdAt: string }> }>('/api/apps');
   const globalPolicy = useLoad<{ policy: { allowedPackages: string[] } }>('/api/policy');
   const [installIds, setInstallIds] = useState<string[]>([]);
 
@@ -34,8 +34,17 @@ export default function EnrollmentPage() {
   }, [releaseLoad.data]);
 
   if (!enrollments.data || !release) return <Loading error={enrollments.error ?? releaseLoad.error} />;
-  const catalog = apps.data?.apps ?? [];
-  const appLabel = (id: string) => catalog.find((app) => app.id === id)?.label ?? 'app removido';
+  // O catálogo guarda todas as versões; o enrollment instala a mais recente de cada pacote.
+  const newest = new Map<string, NonNullable<typeof apps.data>['apps'][number]>();
+  for (const app of apps.data?.apps ?? []) {
+    const current = newest.get(app.packageName);
+    if (!current || (app.versionCode ?? -1) > (current.versionCode ?? -1) || ((app.versionCode ?? -1) === (current.versionCode ?? -1) && app.createdAt > current.createdAt)) newest.set(app.packageName, app);
+  }
+  const catalog = [...newest.values()].sort((a, b) => a.label.localeCompare(b.label));
+  const appLabel = (id: string) => {
+    const app = apps.data?.apps.find((item) => item.id === id);
+    return app ? `${app.label}${app.versionName ? ` ${app.versionName}` : ''}` : 'app removido';
+  };
   // Só avisamos para a política global; um perfil escolhido pode ter outra lista.
   const notAllowed = profileId
     ? []

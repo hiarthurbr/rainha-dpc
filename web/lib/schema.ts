@@ -48,6 +48,8 @@ const STATEMENTS = [
      last_seen_at TEXT,
      retired_at TEXT
    )`,
+  // Versão (versionCode) de cada pacote visível informada pelo aparelho no check-in: base das atualizações e rollbacks.
+  `ALTER TABLE devices ADD COLUMN IF NOT EXISTS installed_versions JSONB NOT NULL DEFAULT '{}'::jsonb`,
   `CREATE TABLE IF NOT EXISTS enrollments (
      id TEXT PRIMARY KEY,
      label TEXT NOT NULL,

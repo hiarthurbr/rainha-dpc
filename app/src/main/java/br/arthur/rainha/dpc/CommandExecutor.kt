@@ -25,6 +25,8 @@ object CommandExecutor {
 
     /** How long a sync waits for one install to finish before moving on (the result is then recorded later). */
     private const val INSTALL_TIMEOUT_MINUTES = 5L
+    private const val UNINSTALL_TIMEOUT_MINUTES = 2L
+    const val UNINSTALL_SUFFIX = ":uninstall"
 
     /** Lets the sync thread wait for the asynchronous result that [InstallResultReceiver] receives. */
     object InstallWaiter {
@@ -99,6 +101,9 @@ object CommandExecutor {
                 expectedSha256 = payload.getString("sha256"),
                 expectedSize = payload.getLong("size")
             )
+            // Rollback: Android refuses to install an older version over a newer one, so the current one goes first
+            // (its data is lost). The new file is already downloaded and verified at this point.
+            if (payload.optBoolean("downgrade", false)) uninstallNewerVersion(context, commandId, packageName, payload.optLong("versionCode", -1))
             InstallWaiter.expect(commandId)
             installApk(context, apk, commandId, packageName)
             // Block until the installer reports back, so the sync applies the policy only after every app is in place.
@@ -108,6 +113,27 @@ object CommandExecutor {
             InstallWaiter.forget(commandId)
             apk.delete()
             Outcome.Done(false, "Instalação de $packageName falhou: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    private fun uninstallNewerVersion(context: Context, commandId: String, packageName: String, targetVersion: Long) {
+        val installed = InstalledApps.versionCode(context, packageName) ?: return
+        if (targetVersion < 0 || installed <= targetVersion) return
+        val waitId = "$commandId$UNINSTALL_SUFFIX"
+        InstallWaiter.expect(waitId)
+        val intent = Intent(context, InstallResultReceiver::class.java)
+            .setAction(InstallResultReceiver.ACTION_RESULT)
+            .putExtra(InstallResultReceiver.EXTRA_COMMAND_ID, waitId)
+        val pending = PendingIntent.getBroadcast(context, waitId.hashCode(), intent, pendingIntentFlags())
+        try {
+            context.packageManager.packageInstaller.uninstall(packageName, pending.intentSender)
+        } catch (e: Exception) {
+            InstallWaiter.forget(waitId)
+            throw e
+        }
+        val result = InstallWaiter.await(waitId, UNINSTALL_TIMEOUT_MINUTES)
+        if (result == null || !result.first) {
+            throw IllegalStateException("não foi possível desinstalar a versão atual antes do rollback (${result?.second ?: "sem resposta"})")
         }
     }
 

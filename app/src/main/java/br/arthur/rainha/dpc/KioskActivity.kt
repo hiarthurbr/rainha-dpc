@@ -28,7 +28,10 @@ class KioskActivity : Activity() {
         enterLockTaskIfConfigured()
         // Apps installed by a sync (or by the system) take a moment to show up: redraw when something changes.
         stopListening?.invoke()
-        stopListening = UiRefresh.listen(this) { render() }
+        stopListening = UiRefresh.listen(this) {
+            render()
+            enterLockTaskIfConfigured()
+        }
     }
 
     override fun onPause() {
@@ -148,7 +151,7 @@ class KioskActivity : Activity() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         val activityManager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mode = activityManager.lockTaskModeState
-        if (!config.kioskMode) {
+        if (!config.lockTaskActive) {
             if (mode == ActivityManager.LOCK_TASK_MODE_LOCKED) {
                 try {
                     stopLockTask()

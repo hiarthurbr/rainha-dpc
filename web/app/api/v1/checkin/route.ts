@@ -2,7 +2,7 @@ import { latestUpdate, offerFor } from '@/lib/appupdate';
 import { authDevice } from '@/lib/auth';
 import { cleanText, json, readJson, route } from '@/lib/http';
 import { isPlainObject } from '@/lib/policy';
-import { loadPolicyContext, sanitizePackages, sanitizeStatus, signedEnvelopeFor } from '@/lib/service';
+import { loadPolicyContext, sanitizePackages, sanitizeStatus, sanitizeVersions, signedEnvelopeFor } from '@/lib/service';
 import { store } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -21,7 +21,8 @@ export const POST = route(async ({ req }) => {
   await s.recordCheckin(device.id, {
     appliedRevision: cleanText(body.appliedRevision, 64),
     status,
-    installedPackages: sanitizePackages(body.installedPackages)
+    installedPackages: sanitizePackages(body.installedPackages),
+    installedVersions: sanitizeVersions(body.installedVersions)
   });
   const fresh = (await s.getDevice(device.id))!;
   const { revision, envelope, policy } = signedEnvelopeFor(fresh, await loadPolicyContext(s));

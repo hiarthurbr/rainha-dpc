@@ -7,6 +7,15 @@ import android.content.pm.ResolveInfo
 import android.graphics.drawable.Drawable
 
 object InstalledApps {
+    /** versionCode of an installed package (also hidden ones), or null when it is not on the device. */
+    fun versionCode(context: Context, packageName: String): Long? = try {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+    } catch (_: PackageManager.NameNotFoundException) {
+        null
+    }
+
     /** Apps with a launcher icon, system apps included, excluding this DPC. Sorted by label. */
     fun launchableApps(context: Context): List<ResolveInfo> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

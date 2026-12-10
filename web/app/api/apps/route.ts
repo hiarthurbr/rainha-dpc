@@ -3,7 +3,7 @@ import { config } from '@/lib/config';
 import { assertSafeExternalUrl, hashBlob, hashExternal, removeBlob, type HashedFile } from '@/lib/apks';
 import { HttpError, json, readJson, route } from '@/lib/http';
 import { ValidationError } from '@/lib/policy';
-import { PACKAGE_RE } from '@/lib/service';
+import { ONLINE_WINDOW_MS, PACKAGE_RE } from '@/lib/service';
 import { store } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,24 @@ export const maxDuration = 60;
 export const GET = route(async ({ req }) => {
   const s = await store();
   await authAdmin(req, s, false);
-  return json({ apps: await s.listApps(), blobEnabled: config.blobEnabled, blobAccess: config.blobAccess, maxApkBytes: config.maxApkBytes });
+  const apps = await s.listApps();
+  // Para cada pacote do catálogo, quais aparelhos o têm e em que versão; mais a lista de aparelhos para escolher alvos.
+  const devices = (await s.listDevices()).filter((device) => !device.retiredAt);
+  const packages = new Set(apps.map((app) => app.packageName));
+  const installs: Record<string, Array<{ deviceId: string; versionCode: number | null }>> = {};
+  for (const packageName of packages) {
+    installs[packageName] = devices
+      .filter((device) => device.installedPackages.includes(packageName) || packageName in device.installedVersions)
+      .map((device) => ({ deviceId: device.id, versionCode: device.installedVersions[packageName] ?? null }));
+  }
+  return json({
+    apps,
+    installs,
+    devices: devices.map((device) => ({ id: device.id, name: device.name, online: Date.now() - Date.parse(device.lastSeenAt ?? device.enrolledAt) < ONLINE_WINDOW_MS })),
+    blobEnabled: config.blobEnabled,
+    blobAccess: config.blobAccess,
+    maxApkBytes: config.maxApkBytes
+  });
 });
 
 /**
@@ -31,6 +48,10 @@ export const POST = route(async ({ req }) => {
   const label = String(body.label ?? '').trim().slice(0, 100) || packageName;
   const versionName = String(body.versionName ?? '').trim().slice(0, 40) || null;
   const versionCode = /^\d{1,10}$/.test(String(body.versionCode ?? '')) ? Number(body.versionCode) : null;
+
+  if (versionCode !== null && (await s.listApps()).some((app) => app.packageName === packageName && app.versionCode === versionCode)) {
+    throw new HttpError(409, `${packageName} já tem a versão (código) ${versionCode} no catálogo; use outro código de versão`);
+  }
 
   const source = body.source;
   let storage: 'blob' | 'external';

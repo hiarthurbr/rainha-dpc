@@ -26,6 +26,7 @@ type DeviceDetail = {
   effectivePolicy: unknown;
   status: Record<string, any> | null;
   installedPackages: string[];
+  installedVersions: Record<string, number>;
   commands: Array<{ id: string; type: string; payload: Record<string, any>; status: string; resultMessage: string | null; createdAt: string }>;
 };
 
@@ -262,7 +263,7 @@ export default function DevicePage() {
           <pre>{JSON.stringify(current.effectivePolicy, null, 2)}</pre>
         </Panel>
         <Panel title={`Aplicativos instalados (${current.installedPackages.length})`}>
-          <pre>{current.installedPackages.join('\n') || 'Nenhum informado ainda.'}</pre>
+          <pre>{current.installedPackages.map((name) => (name in current.installedVersions ? `${name}  (código ${current.installedVersions[name]})` : name)).join('\n') || 'Nenhum informado ainda.'}</pre>
         </Panel>
       </Grid>
     </>

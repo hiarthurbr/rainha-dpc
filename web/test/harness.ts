@@ -26,6 +26,7 @@ const ROUTES: Array<[string, () => Promise<RouteModule>]> = [
   ['/api/devices/:id/commands', () => import('@/app/api/devices/[id]/commands/route') as any],
   ['/api/apps', () => import('@/app/api/apps/route') as any],
   ['/api/apps/upload', () => import('@/app/api/apps/upload/route') as any],
+  ['/api/apps/:id/deploy', () => import('@/app/api/apps/[id]/deploy/route') as any],
   ['/api/apps/:id', () => import('@/app/api/apps/[id]/route') as any],
   ['/api/audit', () => import('@/app/api/audit/route') as any],
   ['/api/healthz', () => import('@/app/api/healthz/route') as any],

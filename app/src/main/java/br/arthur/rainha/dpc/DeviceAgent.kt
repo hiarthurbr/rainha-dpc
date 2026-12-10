@@ -81,11 +81,13 @@ object DeviceAgent {
     private fun checkin(context: Context, state: LocalState, followUp: Boolean): SyncResult {
         val client = ServerClient(state.serverUrl ?: return SyncResult.DONE, state.deviceToken ?: return SyncResult.DONE)
         val sent = state.pendingResults()
+        val packages = userVisiblePackages(context)
         val body = JSONObject()
             .put("appliedRevision", state.appliedRevision ?: JSONObject.NULL)
             .put("forcePolicy", state.forcePolicy)
             .put("status", statusJson(context, state))
-            .put("installedPackages", JSONArray(userVisiblePackages(context)))
+            .put("installedPackages", JSONArray(packages))
+            .put("installedVersions", versionCodes(context, packages))
             .put("commandResults", sent)
         val response = client.postJson("/api/v1/checkin", body)
 
@@ -195,6 +197,16 @@ object DeviceAgent {
         val battery = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return null
         val value = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         return value.takeIf { it in 0..100 }
+    }
+
+    /** versionCode of each package, so the panel can tell which devices run an old version of an app. */
+    private fun versionCodes(context: Context, packages: List<String>): JSONObject {
+        val out = JSONObject()
+        for (packageName in packages) {
+            val code = InstalledApps.versionCode(context, packageName) ?: continue
+            out.put(packageName, code)
+        }
+        return out
     }
 
     /** Packages a user can see or that are user-installed: what the server should know about. */

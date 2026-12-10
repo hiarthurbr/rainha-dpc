@@ -118,7 +118,7 @@ describe('enroll e check-in <-> DeviceAgent.kt', () => {
     expect(unique(keysPut(agent))).toEqual(
       unique([
         'enrollmentToken', 'enrollmentClaim', 'device', 'model', 'manufacturer', 'androidVersion', 'sdkInt',
-        'appliedRevision', 'forcePolicy', 'status', 'installedPackages', 'commandResults',
+        'appliedRevision', 'forcePolicy', 'status', 'installedPackages', 'installedVersions', 'commandResults',
         'policySource', 'localChanges', 'kioskActive', 'deviceOwner', 'appVersion', 'appVersionCode', 'batteryPercent', 'lastError'
       ])
     );
@@ -241,7 +241,8 @@ describe('comandos e download de APK <-> CommandExecutor / ServerClient', () => 
     const install = commands.find((c) => c.type === 'install_app')!.payload;
     for (const key of ['packageName', 'url', 'sha256']) expect(typeof install[key]).toBe('string');
     expect(typeof install.size).toBe('number');
-    expect(unique(keysReadFrom(executor, 'payload'))).toEqual(['packageName', 'sha256', 'size', 'url']);
+    expect(unique(keysReadFrom(executor, 'payload'))).toEqual(['downgrade', 'packageName', 'sha256', 'size', 'url', 'versionCode']);
+    expect(typeof install.downgrade).toBe('boolean');
     expect(install.url).toBe(`/api/v1/apks/${sha}`); // caminho relativo ao servidor: ServerClient.openDownload o resolve
 
     // O download exige o token do aparelho; com ele, o servidor redireciona ao APK (sem repassar o token).

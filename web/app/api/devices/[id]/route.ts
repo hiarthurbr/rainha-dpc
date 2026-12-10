@@ -23,6 +23,7 @@ export const GET = route<{ id: string }>(async ({ req, params }) => {
     effectivePolicy: devicePolicy(device, ctx).policy,
     status: device.status,
     installedPackages: device.installedPackages,
+    installedVersions: device.installedVersions,
     commands: await s.listCommands(device.id)
   });
 });

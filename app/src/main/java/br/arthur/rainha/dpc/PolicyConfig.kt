@@ -25,6 +25,13 @@ data class PolicyConfig(
     val chromeAllowlist: List<String> = emptyList(),
     val disableChromeIncognito: Boolean = true
 ) {
+    /**
+     * Whether the device is pinned to the allowed apps with lock-task mode. Android hides the quick settings panel
+     * while lock-task notifications are on, so a policy that allows the status bar (notifications and quick
+     * settings) cannot also lock the task: the home screen and the allowed-apps list still limit what is usable.
+     */
+    val lockTaskActive: Boolean get() = kioskMode && disableStatusBar
+
     fun toJson(): JSONObject = JSONObject()
         .put("allowedPackages", JSONArray(allowedPackages.sorted()))
         .put("blockUnlistedApps", blockUnlistedApps)

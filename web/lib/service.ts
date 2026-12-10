@@ -18,7 +18,7 @@ export const PACKAGE_RE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/;
 export const COMMAND_TYPES = new Set(['install_app', 'uninstall_app', 'reboot', 'lock_now', 'sync', 'reset_local_password']);
 
 /** Payload do comando `install_app`: o aparelho baixa de `url` (autenticado) e confere sha256/tamanho. */
-export async function installPayloadFor(s: Store, appId: string): Promise<Record<string, unknown>> {
+export async function installPayloadFor(s: Store, appId: string, options: { downgrade?: boolean } = {}): Promise<Record<string, unknown>> {
   const app = await s.getApp(appId);
   if (!app) throw new HttpError(404, 'app not found in the catalog');
   return {
@@ -28,7 +28,9 @@ export async function installPayloadFor(s: Store, appId: string): Promise<Record
     versionCode: app.versionCode,
     sha256: app.sha256,
     size: app.size,
-    url: `/api/v1/apks/${app.sha256}`
+    url: `/api/v1/apks/${app.sha256}`,
+    // Rollback: o aparelho tem uma versão mais nova, que precisa ser desinstalada antes (os dados do app se perdem).
+    downgrade: options.downgrade === true
   };
 }
 
@@ -164,6 +166,18 @@ export function sanitizeStatus(status: unknown): Record<string, unknown> {
 export function sanitizePackages(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
   return [...new Set(list.filter((p): p is string => typeof p === 'string' && PACKAGE_RE.test(p)))].slice(0, 2000).sort();
+}
+
+/** versionCode por pacote, como o aparelho informa: só pacotes válidos e inteiros plausíveis. */
+export function sanitizeVersions(value: unknown): Record<string, number> {
+  if (!isPlainObject(value)) return {};
+  const out: Record<string, number> = {};
+  for (const [packageName, code] of Object.entries(value).slice(0, 2000)) {
+    if (PACKAGE_RE.test(packageName) && Number.isInteger(code) && (code as number) >= 0 && (code as number) <= 9_007_199_254_740_991) {
+      out[packageName] = code as number;
+    }
+  }
+  return out;
 }
 
 export function requireHttpsUrl(value: unknown, field: string): string {

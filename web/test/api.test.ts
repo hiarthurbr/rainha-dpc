@@ -381,6 +381,71 @@ describe('catálogo de APKs e comandos', () => {
     await admin.call('DELETE', `/api/devices/${enrolled.data.deviceId}`);
   });
 
+  it('versões do catálogo: nova versão, atualização em aparelhos que têm o app e rollback', async () => {
+    // Mesmo pacote e mesmo código de versão não podem se repetir.
+    const dup = await admin.call('POST', '/api/apps', { body: { source: 'external', url: 'https://cdn.example.com/dup.apk', packageName: 'com.example.pos', versionCode: 12 } });
+    expect(dup.status).toBe(409);
+
+    // A versão 12 (blob) continua no catálogo; a 13 entra ao lado dela.
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const response = new Response(externalApk, { status: 200 });
+      Object.defineProperty(response, 'url', { value: 'https://cdn.example.com/pos-13.apk' });
+      return response;
+    }));
+    const v13 = await admin.call('POST', '/api/apps', {
+      body: { source: 'external', url: 'https://cdn.example.com/pos-13.apk', packageName: 'com.example.pos', label: 'POS', versionName: '1.3.0', versionCode: 13 }
+    });
+    vi.unstubAllGlobals();
+    expect(v13.status).toBe(201);
+    const listed = await admin.call('GET', '/api/apps');
+    expect(listed.data.apps.filter((a: any) => a.packageName === 'com.example.pos').map((a: any) => a.versionCode).sort()).toEqual([12, 13]);
+
+    // Um aparelho novo informa que está na versão 12.
+    const created = await admin.call('POST', '/api/enrollments', { body: { label: 'Versões' } });
+    const enrolled = await admin.device('POST', '/api/v1/enroll', null, { body: { enrollmentToken: created.data.token, device: { model: 'Versões' } } });
+    const token = enrolled.data.deviceToken as string;
+    const target = enrolled.data.deviceId as string;
+    const report = (code: number | null) =>
+      admin.device('POST', '/api/v1/checkin', token, {
+        body: { status: {}, installedPackages: ['com.example.pos'], installedVersions: code === null ? {} : { 'com.example.pos': code, 'bad name': 1, 'com.example.x': 'x' } }
+      });
+    await report(12);
+    const apps = await admin.call('GET', '/api/apps');
+    expect(apps.data.installs['com.example.pos']).toContainEqual({ deviceId: target, versionCode: 12 });
+    expect(apps.data.devices.some((d: any) => d.id === target)).toBe(true);
+    expect((await admin.call('GET', `/api/devices/${target}`)).data.installedVersions).toEqual({ 'com.example.pos': 12 });
+
+    // Atualizar para a 13: um comando, sem downgrade; repetir não duplica.
+    const update = await admin.call('POST', `/api/apps/${v13.data.id}/deploy`, { body: { deviceIds: [target] } });
+    expect(update.status).toBe(201);
+    expect(update.data).toMatchObject({ queued: 1, rollbacks: 0 });
+    const again = await admin.call('POST', `/api/apps/${v13.data.id}/deploy`, { body: { deviceIds: [target] } });
+    expect(again.data.queued).toBe(0);
+    expect(again.data.skipped[0].reason).toMatch(/pendente/);
+    const delivered = await report(12);
+    expect(delivered.data.commands).toHaveLength(1);
+    expect(delivered.data.commands[0].payload).toMatchObject({ versionCode: 13, downgrade: false, packageName: 'com.example.pos' });
+    await admin.device('POST', '/api/v1/checkin', token, {
+      body: { status: {}, installedVersions: { 'com.example.pos': 13 }, commandResults: [{ id: delivered.data.commands[0].id, succeeded: true, message: 'ok' }] }
+    });
+
+    // Já na 13: nada a fazer. Rollback para a 12 exige confirmação e manda downgrade.
+    expect((await admin.call('POST', `/api/apps/${v13.data.id}/deploy`, { body: { deviceIds: [target] } })).data.skipped[0].reason).toMatch(/já está/);
+    const refused = await admin.call('POST', `/api/apps/${blobAppId}/deploy`, { body: { deviceIds: [target] } });
+    expect(refused.status).toBe(409);
+    const rollback = await admin.call('POST', `/api/apps/${blobAppId}/deploy`, { body: { deviceIds: [target], allowDowngrade: true } });
+    expect(rollback.data).toMatchObject({ queued: 1, rollbacks: 1 });
+    const back = await admin.device('POST', '/api/v1/checkin', token, { body: { status: {}, installedVersions: { 'com.example.pos': 13 } } });
+    expect(back.data.commands[0].payload).toMatchObject({ versionCode: 12, downgrade: true });
+
+    expect((await admin.call('POST', `/api/apps/${blobAppId}/deploy`, { body: { deviceIds: [] } })).status).toBe(400);
+    expect((await admin.call('POST', '/api/apps/nao-existe/deploy', { body: { deviceIds: [target] } })).status).toBe(404);
+
+    // Limpeza para não atrapalhar os próximos testes.
+    await admin.call('DELETE', `/api/apps/${v13.data.id}`);
+    await admin.call('DELETE', `/api/devices/${target}`);
+  });
+
   it('o comando é entregue uma vez e o resultado volta no check-in seguinte', async () => {
     const delivered = await admin.device('POST', '/api/v1/checkin', deviceToken, { body: { status: {} } });
     expect(delivered.data.commands).toHaveLength(1);

@@ -27,6 +27,8 @@ export type Device = {
   appliedRevision: string | null;
   status: Record<string, any>;
   installedPackages: string[];
+  /** versionCode de cada pacote informado pelo aparelho (pode faltar para apps ocultos ou aparelhos antigos). */
+  installedVersions: Record<string, number>;
   enrolledAt: string;
   lastSeenAt: string | null;
   retiredAt: string | null;
@@ -239,11 +241,11 @@ export class Store {
     await this.run('UPDATE devices SET override = $1::jsonb WHERE id = $2', [json(override), id]);
   }
 
-  async recordCheckin(id: string, input: { appliedRevision: string | null; status: Record<string, any>; installedPackages: string[] }): Promise<void> {
+  async recordCheckin(id: string, input: { appliedRevision: string | null; status: Record<string, any>; installedPackages: string[]; installedVersions?: Record<string, number> }): Promise<void> {
     await this.run(
       `UPDATE devices SET applied_revision = COALESCE($1, applied_revision), status = $2::jsonb,
-         installed_packages = $3::jsonb, last_seen_at = $4 WHERE id = $5`,
-      [input.appliedRevision, json(input.status), json(input.installedPackages), nowIso(), id]
+         installed_packages = $3::jsonb, installed_versions = $6::jsonb, last_seen_at = $4 WHERE id = $5`,
+      [input.appliedRevision, json(input.status), json(input.installedPackages), nowIso(), id, json(input.installedVersions ?? {})]
     );
   }
 
@@ -386,6 +388,15 @@ export class Store {
     return rows.map((row) => decodeApp(row)!);
   }
 
+  /** Já existe um pedido de instalação deste item do catálogo ainda não concluído para o aparelho? */
+  async hasPendingInstall(deviceId: string, appId: string): Promise<boolean> {
+    const row = await this.get(
+      "SELECT 1 AS found FROM commands WHERE device_id = $1 AND type = 'install_app' AND status IN ('pending', 'sent') AND payload->>'appId' = $2 LIMIT 1",
+      [deviceId, appId]
+    );
+    return Boolean(row);
+  }
+
   async deleteApp(id: string): Promise<void> {
     await this.run('DELETE FROM apps WHERE id = $1', [id]);
   }
@@ -477,6 +488,7 @@ function decodeDevice(row: Row | null): Device | null {
     appliedRevision: row.applied_revision,
     status: row.status ?? {},
     installedPackages: row.installed_packages ?? [],
+    installedVersions: row.installed_versions ?? {},
     enrolledAt: row.enrolled_at,
     lastSeenAt: row.last_seen_at,
     retiredAt: row.retired_at
