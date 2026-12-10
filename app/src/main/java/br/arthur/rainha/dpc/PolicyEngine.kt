@@ -203,10 +203,15 @@ object PolicyEngine {
     private fun applyLockTaskFeatures(dpm: DevicePolicyManager, admin: ComponentName, config: PolicyConfig) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         val features = if (config.kioskMode) {
-            // Keep the power menu available for operational recovery; Home, Recents, notifications and
-            // keyguard stay disabled while in lock-task mode.
+            // Keep the power menu available for operational recovery; Recents and keyguard stay disabled while in
+            // lock-task mode. With the status bar allowed, the notification shade (and the quick settings in it) must
+            // be enabled explicitly: SYSTEM_INFO alone only draws the clock and icons, and pulling the bar down does
+            // nothing. NOTIFICATIONS can only be combined with HOME, which also gives the Home button.
             DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS or
-                (if (config.disableStatusBar) 0 else DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO)
+                (if (config.disableStatusBar) 0 else
+                    DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO or
+                        DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS or
+                        DevicePolicyManager.LOCK_TASK_FEATURE_HOME)
         } else {
             DevicePolicyManager.LOCK_TASK_FEATURE_HOME or
                 DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW or

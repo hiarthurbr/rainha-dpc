@@ -13,7 +13,7 @@ type Suggestions = {
 const TOGGLES: Array<[keyof PolicyForm & string, string, string]> = [
   ['blockUnlistedApps', 'Bloquear todos os aplicativos fora da lista', 'Oculta do aparelho qualquer app que não esteja na lista acima (inclusive os de sistema com ícone). Recomendado.'],
   ['kioskMode', 'Modo quiosque (lock task)', 'Só os apps permitidos podem ser abertos em primeiro plano.'],
-  ['disableStatusBar', 'Desabilitar barra de status e painel de notificações', ''],
+  ['disableStatusBar', 'Desabilitar barra de status e painel de notificações', 'Desmarcado, o aparelho libera a barra de status, as notificações e as configurações rápidas (Wi-Fi etc.), inclusive no modo quiosque.'],
   ['restrictSystemSettings', 'Bloquear configurações críticas', 'Impede reset de fábrica (DISALLOW_FACTORY_RESET), modo de segurança, novos usuários, contas, data/hora e desinstalação. O app Configurações e o Wi-Fi continuam acessíveis; desmarcar libera também essas alterações.'],
   ['allowLocalChanges', 'Permitir alterações locais na tela de administração', 'Se desmarcado, o administrador local não consegue alterar a política do aparelho.'],
   ['autoUpdateApp', 'Atualizar o app Rainha DPC automaticamente', 'O aparelho baixa e instala sozinho a versão mais recente publicada pelo CI. Desmarque para manter a versão atual (por exemplo, em um perfil de testes).']
