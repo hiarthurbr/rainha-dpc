@@ -168,3 +168,5 @@ qr-tools/generate_qr.py    QR de provisionamento offline
 - [Google TestDPC](https://github.com/googlesamples/android-testdpc) (referência de API)
 
 > Apps liberados por padrão (política nova e modo local): `com.android.launcher3`, `com.rscja.infowedge` e `com.rscja.scanner`. Uma política global já salva não é alterada; use "Adicionar apps padrão" no editor de política.
+
+> **Apps de sistema "Not installed for this user":** o provisionamento padrão do Android remove, para o usuário, os apps de sistema que o fabricante não marca como obrigatórios (Chrome, ferramentas do coletor). O QR gerado pelo painel já inclui `PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED`, e o DPC reinstala/reativa para o usuário (`enableSystemApp`/`installExistingPackage`) qualquer app de sistema que esteja na lista de permitidos. Em cada sincronização, os `install_app` pedidos pelo servidor são baixados e instalados **antes** de a política ser aplicada.

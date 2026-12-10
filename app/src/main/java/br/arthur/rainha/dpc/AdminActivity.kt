@@ -21,6 +21,9 @@ class AdminActivity : Activity() {
     private val editable = mutableListOf<View>()
     private val usbDebuggingLock = Any()
     @Volatile private var dashboardResumed = false
+    private var stopListening: (() -> Unit)? = null
+    private var scroll: ScrollView? = null
+    private var renderedForm: List<Any> = emptyList()
     private lateinit var homepage: EditText
     private lateinit var blocklist: EditText
     private lateinit var allowlist: EditText
@@ -34,6 +37,8 @@ class AdminActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!PolicyEngine.isDeviceOwner(this)) return
+        stopListening?.invoke()
+        stopListening = UiRefresh.listen(this) { refreshIfUntouched() }
         synchronized(usbDebuggingLock) {
             dashboardResumed = true
             try {
@@ -45,6 +50,8 @@ class AdminActivity : Activity() {
     }
 
     override fun onPause() {
+        stopListening?.invoke()
+        stopListening = null
         if (PolicyEngine.isDeviceOwner(this)) {
             synchronized(usbDebuggingLock) {
                 dashboardResumed = false
@@ -76,7 +83,10 @@ class AdminActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(18), dp(16), dp(28))
         }
+        val previousScroll = scroll?.scrollY ?: 0
         val scroll = ScrollView(this).apply { isFillViewport = true }
+        this.scroll = scroll
+        scroll.post { scroll.scrollTo(0, previousScroll) }
         scroll.addView(content)
         Ui.padForNavigationBar(scroll)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -177,6 +187,19 @@ class AdminActivity : Activity() {
         editable.forEach { it.isEnabled = canEdit }
         appChecks.values.forEach { (it.parent as? View)?.alpha = if (canEdit) 1f else 0.6f }
         content.addView(button("Voltar ao início", Ui.Kind.GHOST) { finish() })
+        renderedForm = formSnapshot()
+    }
+
+    /** Everything the administrator can edit on this screen, to tell whether they have unsaved changes. */
+    private fun formSnapshot(): List<Any> = listOf(
+        appChecks.mapValues { it.value.isChecked },
+        homepage.text.toString(), blocklist.text.toString(), allowlist.text.toString(),
+        incognito.isChecked, kiosk.isChecked, statusBar.isChecked, restrictSettings.isChecked, blockUnlisted.isChecked
+    )
+
+    /** A sync finished or a package changed: redraw, unless the administrator is in the middle of an edit. */
+    private fun refreshIfUntouched() {
+        if (formSnapshot() == renderedForm) render()
     }
 
     /** One white card per section, titled with the panel-style red eyebrow, appended to [content]. */

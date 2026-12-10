@@ -7,6 +7,9 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Executes commands queued by the management server. Installs and uninstalls are asynchronous: the package
@@ -18,6 +21,36 @@ object CommandExecutor {
 
         /** The result will be recorded later by [InstallResultReceiver] (or the command reboots the device). */
         data object Deferred : Outcome()
+    }
+
+    /** How long a sync waits for one install to finish before moving on (the result is then recorded later). */
+    private const val INSTALL_TIMEOUT_MINUTES = 5L
+
+    /** Lets the sync thread wait for the asynchronous result that [InstallResultReceiver] receives. */
+    object InstallWaiter {
+        private class Slot { val latch = CountDownLatch(1); @Volatile var result: Pair<Boolean, String>? = null }
+        private val slots = ConcurrentHashMap<String, Slot>()
+
+        fun expect(commandId: String) { slots[commandId] = Slot() }
+
+        /** Returns false when nobody is waiting (the process restarted, or the wait timed out): the caller records it itself. */
+        fun complete(commandId: String, succeeded: Boolean, message: String): Boolean {
+            val slot = slots[commandId] ?: return false
+            slot.result = succeeded to message
+            slot.latch.countDown()
+            return true
+        }
+
+        fun await(commandId: String, minutes: Long): Pair<Boolean, String>? {
+            val slot = slots[commandId] ?: return null
+            return try {
+                if (slot.latch.await(minutes, TimeUnit.MINUTES)) slot.result else null
+            } finally {
+                slots.remove(commandId)
+            }
+        }
+
+        fun forget(commandId: String) { slots.remove(commandId) }
     }
 
     fun execute(
@@ -66,9 +99,13 @@ object CommandExecutor {
                 expectedSha256 = payload.getString("sha256"),
                 expectedSize = payload.getLong("size")
             )
+            InstallWaiter.expect(commandId)
             installApk(context, apk, commandId, packageName)
-            Outcome.Deferred
+            // Block until the installer reports back, so the sync applies the policy only after every app is in place.
+            val result = InstallWaiter.await(commandId, INSTALL_TIMEOUT_MINUTES)
+            if (result == null) Outcome.Deferred else Outcome.Done(result.first, result.second)
         } catch (e: Exception) {
+            InstallWaiter.forget(commandId)
             apk.delete()
             Outcome.Done(false, "Instalação de $packageName falhou: ${e.message ?: e.javaClass.simpleName}")
         }

@@ -14,6 +14,8 @@ import android.widget.Toast
 /** The managed HOME screen: lists only the apps the administrator allowed, and gates the admin screen by password. */
 class KioskActivity : Activity() {
     private var setupDialog: AlertDialog? = null
+    private var stopListening: (() -> Unit)? = null
+    private var scroll: ScrollView? = null
 
     override fun onResume() {
         super.onResume()
@@ -24,6 +26,15 @@ class KioskActivity : Activity() {
             }
         }
         enterLockTaskIfConfigured()
+        // Apps installed by a sync (or by the system) take a moment to show up: redraw when something changes.
+        stopListening?.invoke()
+        stopListening = UiRefresh.listen(this) { render() }
+    }
+
+    override fun onPause() {
+        stopListening?.invoke()
+        stopListening = null
+        super.onPause()
     }
 
     private fun render() {
@@ -72,8 +83,11 @@ class KioskActivity : Activity() {
             }, Ui.spaced(this, 0, 8))
         }
 
+        val previousScroll = scroll?.scrollY ?: 0
         val scroll = ScrollView(this).apply { isFillViewport = true }
+        this.scroll = scroll
         scroll.addView(content)
+        scroll.post { scroll.scrollTo(0, previousScroll) }
         Ui.padForNavigationBar(scroll)
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val gear = Ui.headerIconButton(this, R.drawable.ic_settings, "Configurações e status") { showSettingsDialog() }

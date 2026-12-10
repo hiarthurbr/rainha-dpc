@@ -46,6 +46,8 @@ def build_payload(args: argparse.Namespace, checksum: str) -> dict:
         "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME": f"{args.package}/{receiver}",
         "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM": checksum,
         "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION": args.apk_url,
+        # Keeps system apps (Chrome, OEM tools) installed for the user instead of removing the non-required ones.
+        "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED": True,
     }
     extras: dict[str, str] = {}
     if args.server_url:

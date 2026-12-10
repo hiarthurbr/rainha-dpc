@@ -158,6 +158,7 @@ describe('enrollment e check-in de aparelhos', () => {
     expect(p['android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME']).toBe('br.arthur.rainha.dpc/br.arthur.rainha.dpc.AdminReceiver');
     expect(p['android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM']).toBe(RELEASE.signatureChecksum);
     expect(p['android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION']).toBe(RELEASE.apkUrl);
+    expect(p['android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED']).toBe(true);
     const extras = p['android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE'];
     expect(extras).toEqual({ serverUrl: 'https://dpc.example.com', enrollmentToken: created.data.token });
     enrollmentToken = created.data.token;

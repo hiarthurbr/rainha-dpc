@@ -128,6 +128,7 @@ object PolicyEngine {
         protected: Set<String>
     ): List<String> {
         val warnings = mutableListOf<String>()
+        warnings += restoreSystemApps(context, dpm, admin, config.allowedPackages)
         val state = LocalState(context)
         val launchable = InstalledApps.launchablePackageNames(context)
         val blocked: Set<String> = if (!config.blockUnlistedApps) {
@@ -162,6 +163,41 @@ object PolicyEngine {
         }
         state.hiddenByPolicy = blocked
         return warnings
+    }
+
+    /**
+     * Provisioning can leave system apps "not installed for this user" (Chrome, OEM tools, ...): the app is still in
+     * the system image, but removed for the user, so it shows up as "Not installed for this user" and has no icon.
+     * Showing an app is not enough then; it has to be installed (and enabled) again, which only the device owner can do.
+     */
+    private fun restoreSystemApps(context: Context, dpm: DevicePolicyManager, admin: ComponentName, packages: Set<String>): List<String> {
+        val warnings = mutableListOf<String>()
+        val pm = context.packageManager
+        for (packageName in packages) {
+            if (packageName == context.packageName) continue
+            try {
+                if (!needsRestore(pm, packageName)) continue
+                dpm.enableSystemApp(admin, packageName)
+                if (needsRestore(pm, packageName) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    dpm.installExistingPackage(admin, packageName)
+                }
+                if (needsRestore(pm, packageName)) warnings += "Não foi possível reinstalar $packageName para este usuário."
+            } catch (_: PackageManager.NameNotFoundException) {
+                // Not on this device at all; nothing to restore.
+            } catch (e: IllegalArgumentException) {
+                warnings += "$packageName não é um app de sistema e não pode ser restaurado (${e.message})."
+            } catch (e: SecurityException) {
+                warnings += "Não foi possível restaurar $packageName: ${e.message}"
+            }
+        }
+        return warnings
+    }
+
+    /** True when the package exists in the system image but is uninstalled or disabled for this user. */
+    @Suppress("DEPRECATION")
+    private fun needsRestore(pm: PackageManager, packageName: String): Boolean {
+        val info = pm.getApplicationInfo(packageName, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+        return info.flags and ApplicationInfo.FLAG_INSTALLED == 0 || !info.enabled
     }
 
     private fun applyLockTaskFeatures(dpm: DevicePolicyManager, admin: ComponentName, config: PolicyConfig) {

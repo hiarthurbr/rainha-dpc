@@ -31,6 +31,8 @@ class InstallResultReceiver : BroadcastReceiver() {
             return
         }
         val message = if (succeeded) "Concluído" else "Falhou (código $status): $detail"
+        // A sync is waiting for this install: it records the result itself and carries on with the policy.
+        if (CommandExecutor.InstallWaiter.complete(commandId, succeeded, message)) return
         LocalState(context).addResult(commandId, succeeded, message)
         // Report promptly, and re-apply the policy so a newly installed app is hidden right away if needed.
         Sync.runNow(context)

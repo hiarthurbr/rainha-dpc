@@ -191,6 +191,9 @@ export async function provisioningFor(release: Release, enrollmentToken: string)
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME': `${release.packageName}/${release.receiver}`,
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM': release.signatureChecksum,
     'android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION': release.apkUrl,
+    // Sem isto o provisionamento remove "para este usuário" os apps de sistema que o fabricante não marcou como
+    // obrigatórios (Chrome, ferramentas do coletor...), e eles passam a aparecer como "Not installed for this user".
+    'android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED': true,
     'android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE': { serverUrl: release.serverUrl, enrollmentToken }
   };
   const qrDataUrl = await QRCode.toDataURL(JSON.stringify(payload), { errorCorrectionLevel: 'M', margin: 2, width: 360 });

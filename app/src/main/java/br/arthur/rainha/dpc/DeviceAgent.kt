@@ -21,6 +21,15 @@ object DeviceAgent {
     const val POLICY_FORMAT = "rainha-dpc.policy/v1"
 
     fun sync(context: Context): SyncResult {
+        try {
+            return syncOnce(context)
+        } finally {
+            // Whatever happened (applied policy, installed apps, an error to show), open screens should redraw.
+            UiRefresh.notifyChanged(context)
+        }
+    }
+
+    private fun syncOnce(context: Context): SyncResult {
         if (!PolicyEngine.isDeviceOwner(context)) return SyncResult.DONE
         val state = LocalState(context)
         return try {
@@ -89,14 +98,18 @@ object DeviceAgent {
             Sync.schedule(context, interval)
         }
 
+        // Apps the server asked to install come first, and the pass waits until every one is downloaded and installed:
+        // the policy (which hides, shows and allows apps) must see the final set of installed packages.
+        val commands = response.optJSONArray("commands")
+        val installsRecorded = executeCommands(context, client, state, commands) { it == "install_app" }
+
         response.optJSONObject("policy")?.let { applyEnvelope(context, it) }
         val warnings = PolicyEngine.applyStored(context)
         state.appliedRevision = ConfigStore.revision(context)
         state.lastError = warnings.joinToString("; ").ifBlank { null }
 
-        val commands = response.optJSONArray("commands")
-        val recorded = executeCommands(context, client, state, commands)
-        if (recorded && followUp) return checkin(context, state, followUp = false)
+        val othersRecorded = executeCommands(context, client, state, commands) { it != "install_app" }
+        if ((installsRecorded || othersRecorded) && followUp) return checkin(context, state, followUp = false)
 
         // Last step, after results were reported: installing the new version restarts this very process.
         val offer = response.optJSONObject("appUpdate")
@@ -122,11 +135,18 @@ object DeviceAgent {
         )
     }
 
-    private fun executeCommands(context: Context, client: ServerClient, state: LocalState, commands: JSONArray?): Boolean {
+    private fun executeCommands(
+        context: Context,
+        client: ServerClient,
+        state: LocalState,
+        commands: JSONArray?,
+        accept: (String) -> Boolean
+    ): Boolean {
         if (commands == null) return false
         var recorded = false
         for (index in 0 until commands.length()) {
             val command = commands.getJSONObject(index)
+            if (!accept(command.getString("type"))) continue
             val id = command.getString("id")
             val payload = command.optJSONObject("payload") ?: JSONObject()
             when (val outcome = CommandExecutor.execute(context, client, id, command.getString("type"), payload)) {
