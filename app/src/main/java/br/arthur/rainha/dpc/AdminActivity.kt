@@ -227,8 +227,9 @@ class AdminActivity : Activity() {
             .setTitle("Descartar alterações locais?")
             .setMessage("As alterações feitas nesta tela serão perdidas e a política do servidor será aplicada novamente.")
             .setPositiveButton("Descartar e ressincronizar") { _, _ ->
-                // Without an applied revision the server always sends its policy, which replaces the local one.
-                LocalState(this).appliedRevision = null
+                // The server only resends a revision the device has not applied; this flag makes it send it anyway,
+                // and receiving it replaces the local policy and clears the "local changes" mark.
+                LocalState(this).forcePolicy = true
                 toast("Sincronizando…")
                 Sync.syncNowAsync(this) { message ->
                     toast(message)

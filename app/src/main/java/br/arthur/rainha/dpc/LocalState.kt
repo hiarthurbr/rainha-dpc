@@ -49,6 +49,7 @@ class LocalState(context: Context) {
         write {
             remove(KEY_DEVICE_TOKEN)
             remove(KEY_APPLIED_REVISION)
+            remove(KEY_FORCE_POLICY)
             remove(KEY_LAST_ERROR)
             putString(KEY_SERVER_URL, serverUrl)
             putString(KEY_ENROLLMENT_TOKEN, token)
@@ -63,6 +64,7 @@ class LocalState(context: Context) {
             remove(KEY_ENROLLMENT_TOKEN)
             remove(KEY_ENROLLMENT_CLAIM)
             remove(KEY_APPLIED_REVISION)
+            remove(KEY_FORCE_POLICY)
             remove(KEY_LAST_ERROR)
             remove(KEY_LAST_CHECKIN)
             remove(KEY_RESULTS)
@@ -72,6 +74,11 @@ class LocalState(context: Context) {
     var appliedRevision: String?
         get() = prefs.getString(KEY_APPLIED_REVISION, null)
         set(value) = write { putString(KEY_APPLIED_REVISION, value) }
+
+    /** Set when local changes were discarded: the next check-in asks for the server's policy even if the revision matches. */
+    var forcePolicy: Boolean
+        get() = prefs.getBoolean(KEY_FORCE_POLICY, false)
+        set(value) = write { putBoolean(KEY_FORCE_POLICY, value) }
 
     var checkinIntervalMinutes: Int
         get() = prefs.getInt(KEY_INTERVAL, 15)
@@ -114,6 +121,7 @@ class LocalState(context: Context) {
         write {
             remove(KEY_DEVICE_TOKEN)
             remove(KEY_APPLIED_REVISION)
+            remove(KEY_FORCE_POLICY)
         }
     }
 
@@ -155,6 +163,7 @@ class LocalState(context: Context) {
         private const val KEY_ENROLLMENT_TOKEN = "enrollment_token"
         private const val KEY_ENROLLMENT_CLAIM = "enrollment_claim"
         private const val KEY_APPLIED_REVISION = "applied_revision"
+        private const val KEY_FORCE_POLICY = "force_policy"
         private const val KEY_INTERVAL = "checkin_interval"
         private const val KEY_LAST_CHECKIN = "last_checkin"
         private const val KEY_LAST_ERROR = "last_error"

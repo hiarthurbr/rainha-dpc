@@ -203,6 +203,10 @@ describe('enrollment e check-in de aparelhos', () => {
     const synced = await admin.device('POST', '/api/v1/checkin', deviceToken, { body: { appliedRevision, status: { policySource: 'remote', batteryPercent: 88 } } });
     expect(synced.data.policy).toBeNull();
     expect(synced.data.commands).toEqual([]);
+    // descartar alterações locais no aparelho: pede a mesma revisão de novo
+    const forced = await admin.device('POST', '/api/v1/checkin', deviceToken, { body: { appliedRevision, forcePolicy: true, status: { policySource: 'remote' } } });
+    expect(forced.data.policy).not.toBeNull();
+    expect(forced.data.revision).toBe(appliedRevision);
     const after = await admin.call('GET', `/api/devices/${deviceId}`);
     expect(after.data.inSync).toBe(true);
     expect(after.data.online).toBe(true);

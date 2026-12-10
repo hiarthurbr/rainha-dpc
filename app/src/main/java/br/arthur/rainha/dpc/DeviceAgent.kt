@@ -83,6 +83,7 @@ object DeviceAgent {
         val sent = state.pendingResults()
         val body = JSONObject()
             .put("appliedRevision", state.appliedRevision ?: JSONObject.NULL)
+            .put("forcePolicy", state.forcePolicy)
             .put("status", statusJson(context, state))
             .put("installedPackages", JSONArray(userVisiblePackages(context)))
             .put("commandResults", sent)
@@ -103,13 +104,19 @@ object DeviceAgent {
         val commands = response.optJSONArray("commands")
         val installsRecorded = executeCommands(context, client, state, commands) { it == "install_app" }
 
-        response.optJSONObject("policy")?.let { applyEnvelope(context, it) }
+        val newPolicy = response.optJSONObject("policy")
+        newPolicy?.let {
+            applyEnvelope(context, it)
+            state.forcePolicy = false
+        }
         val warnings = PolicyEngine.applyStored(context)
         state.appliedRevision = ConfigStore.revision(context)
         state.lastError = warnings.joinToString("; ").ifBlank { null }
 
         val othersRecorded = executeCommands(context, client, state, commands) { it != "install_app" }
-        if ((installsRecorded || othersRecorded) && followUp) return checkin(context, state, followUp = false)
+        // Report back right away: results of commands, and the revision/local-changes status after a new policy,
+        // so the panel does not show the old state until the next periodic check-in.
+        if ((installsRecorded || othersRecorded || newPolicy != null) && followUp) return checkin(context, state, followUp = false)
 
         // Last step, after results were reported: installing the new version restarts this very process.
         val offer = response.optJSONObject("appUpdate")

@@ -35,7 +35,9 @@ export const POST = route(async ({ req }) => {
     checkinIntervalMinutes: policy.checkinIntervalMinutes,
     revision,
     appUpdate,
-    policy: fresh.appliedRevision === revision ? null : envelope,
+    // `forcePolicy`: o aparelho descartou as alterações locais e quer a política do servidor de novo, mesmo com a
+    // mesma revisão (sem isto, um aparelho que já "aplicou" a revisão nunca a receberia outra vez).
+    policy: fresh.appliedRevision === revision && body.forcePolicy !== true ? null : envelope,
     commands: commands.map((command) => ({ id: command.id, type: command.type, payload: command.payload }))
   });
 });

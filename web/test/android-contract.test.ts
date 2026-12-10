@@ -118,7 +118,7 @@ describe('enroll e check-in <-> DeviceAgent.kt', () => {
     expect(unique(keysPut(agent))).toEqual(
       unique([
         'enrollmentToken', 'enrollmentClaim', 'device', 'model', 'manufacturer', 'androidVersion', 'sdkInt',
-        'appliedRevision', 'status', 'installedPackages', 'commandResults',
+        'appliedRevision', 'forcePolicy', 'status', 'installedPackages', 'commandResults',
         'policySource', 'localChanges', 'kioskActive', 'deviceOwner', 'appVersion', 'appVersionCode', 'batteryPercent', 'lastError'
       ])
     );
