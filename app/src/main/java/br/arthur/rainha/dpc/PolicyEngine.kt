@@ -75,7 +75,7 @@ object PolicyEngine {
             dpm.setStatusBarDisabled(admin, config.disableStatusBar)
         }
 
-        applyRestrictions(dpm, admin, config)
+        applyRestrictions(context, dpm, admin, config)
         applyUninstallProtection(dpm, admin, config)
         warnings += applyChromeRestrictions(context, dpm, admin, config)
         pinHomeLauncher(context, dpm, admin)?.let { warnings += it }
@@ -91,19 +91,6 @@ object PolicyEngine {
         val config = ConfigStore.load(context)
         val pendingEnrollment = !state.isEnrolled && !state.pendingEnrollmentToken.isNullOrBlank()
         return apply(context, if (pendingEnrollment) config.copy(blockUnlistedApps = false) else config)
-    }
-
-    fun setUsbDebuggingAllowed(context: Context, allowed: Boolean) {
-        val dpm = dpm(context)
-        check(dpm.isDeviceOwnerApp(context.packageName)) {
-            "Este app precisa ser o administrador do dispositivo para gerenciar a depuração USB."
-        }
-        val admin = adminComponent(context)
-        if (allowed) {
-            dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
-        } else {
-            dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
-        }
     }
 
     fun lockScreen(context: Context) {
@@ -219,7 +206,7 @@ object PolicyEngine {
      * Blocks reset, reflashing, safe boot, account and user changes, and clock tampering. Each restriction is
      * added or cleared explicitly so relaxing a policy really relaxes the device.
      */
-    private fun applyRestrictions(dpm: DevicePolicyManager, admin: ComponentName, config: PolicyConfig) {
+    private fun applyRestrictions(context: Context, dpm: DevicePolicyManager, admin: ComponentName, config: PolicyConfig) {
         val restrictions = buildList {
             add(UserManager.DISALLOW_FACTORY_RESET)
             add(UserManager.DISALLOW_SAFE_BOOT)
@@ -246,8 +233,9 @@ object PolicyEngine {
         }
         // The network must never be locked out: without Wi-Fi the device cannot reach the management server.
         dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_WIFI)
-        // USB debugging is restricted by default; the on-device admin screen lifts it only while it is open.
-        dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES)
+        // USB debugging is restricted unless the administrator opened a time-boxed window on the admin screen; the
+        // window is stored on the device, so re-applying the policy never closes it early (or re-opens it).
+        UsbDebugging.enforce(context, dpm, admin)
     }
 
     /** The DPC and the launcher cannot be uninstalled by the user while restrictions are on. */

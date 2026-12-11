@@ -103,6 +103,11 @@ class LocalState(context: Context) {
             if (value == null) remove(KEY_UPDATE_ATTEMPT) else putString(KEY_UPDATE_ATTEMPT, "${value.first}:${value.second}")
         }
 
+    /** Epoch millis until which the administrator left USB debugging open (0 = closed). See [UsbDebugging]. */
+    var usbDebuggingUntil: Long
+        get() = prefs.getLong(KEY_USB_UNTIL, 0L)
+        set(value) = write { putLong(KEY_USB_UNTIL, value) }
+
     /** Packages this app is currently hiding because the policy does not allow them. */
     var hiddenByPolicy: Set<String>
         get() = prefs.getStringSet(KEY_HIDDEN, emptySet())?.toSet() ?: emptySet()
@@ -168,6 +173,7 @@ class LocalState(context: Context) {
         private const val KEY_LAST_CHECKIN = "last_checkin"
         private const val KEY_LAST_ERROR = "last_error"
         private const val KEY_HIDDEN = "hidden_by_policy"
+        private const val KEY_USB_UNTIL = "usb_debugging_until"
         private const val KEY_RESULTS = "pending_results"
         private const val KEY_UPDATE_ATTEMPT = "update_attempt"
     }

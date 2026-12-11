@@ -19,8 +19,7 @@ import android.widget.Toast
 class AdminActivity : Activity() {
     private val appChecks = linkedMapOf<String, CheckBox>()
     private val editable = mutableListOf<View>()
-    private val usbDebuggingLock = Any()
-    @Volatile private var dashboardResumed = false
+    private var usbBody: LinearLayout? = null
     private var stopListening: (() -> Unit)? = null
     private var scroll: ScrollView? = null
     private var renderedForm: List<Any> = emptyList()
@@ -39,29 +38,13 @@ class AdminActivity : Activity() {
         if (!PolicyEngine.isDeviceOwner(this)) return
         stopListening?.invoke()
         stopListening = UiRefresh.listen(this) { refreshIfUntouched() }
-        synchronized(usbDebuggingLock) {
-            dashboardResumed = true
-            try {
-                PolicyEngine.setUsbDebuggingAllowed(this, true)
-            } catch (e: Exception) {
-                toast("Não foi possível liberar a depuração USB: ${e.message ?: e.javaClass.simpleName}")
-            }
-        }
+        // Back from Settings: show what the system now says about Developer options and USB debugging.
+        fillUsbCard()
     }
 
     override fun onPause() {
         stopListening?.invoke()
         stopListening = null
-        if (PolicyEngine.isDeviceOwner(this)) {
-            synchronized(usbDebuggingLock) {
-                dashboardResumed = false
-                try {
-                    PolicyEngine.setUsbDebuggingAllowed(this, false)
-                } catch (e: Exception) {
-                    toast("Não foi possível restringir a depuração USB: ${e.message ?: e.javaClass.simpleName}")
-                }
-            }
-        }
         super.onPause()
     }
 
@@ -166,9 +149,15 @@ class AdminActivity : Activity() {
         editable += listOf(kiosk, statusBar, restrictSettings)
         locks.addView(text(
             "Reset de fábrica, modo de segurança, novos usuários, desinstalação e alterações de contas ficam bloqueados " +
-                "quando as configurações críticas estão ativas. A depuração USB só é liberada enquanto esta tela está aberta.",
+                "quando as configurações críticas estão ativas. A depuração USB fica bloqueada, a menos que você libere uma janela no cartão abaixo.",
             12f, muted = true
         ))
+
+        val usb = card(content, "Depuração USB")
+        val usbContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        usb.addView(usbContent)
+        usbBody = usbContent
+        fillUsbCard()
 
         val password = card(content, "Senha de administrador")
         password.addView(text(
@@ -332,16 +321,85 @@ class AdminActivity : Activity() {
             } catch (e: Exception) {
                 "Não foi possível aplicar: ${e.message ?: e.javaClass.simpleName}"
             }
-            synchronized(usbDebuggingLock) {
-                if (dashboardResumed) {
-                    runCatching { PolicyEngine.setUsbDebuggingAllowed(this, true) }
-                }
-            }
             runOnUiThread {
                 toast(message)
                 render()
             }
         }.start()
+    }
+
+    /**
+     * USB debugging card: opens a time-boxed window (kept on the device, so it survives going to Settings), shows
+     * what Android reports and shortcuts to Developer options. Rebuilt in place, so unsaved edits above survive.
+     */
+    private fun fillUsbCard() {
+        val body = usbBody ?: return
+        if (!PolicyEngine.isDeviceOwner(this)) return
+        body.removeAllViews()
+        val status = UsbDebugging.status(this)
+        val clock = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+        body.addView(text(
+            if (status.isOpen) "Liberada até ${clock.format(java.util.Date(status.openUntil))}. Depois disso o bloqueio volta e o Android desliga a depuração."
+            else "Bloqueada. A liberação dura ${UsbDebugging.WINDOW_MINUTES} minutos e vale mesmo depois de sair desta tela.",
+            13f, muted = true
+        ))
+        body.addView(text(
+            "Opções do desenvolvedor: ${if (status.developerOptions) "ativas" else "desativadas"}  ·  " +
+                "Depuração USB: ${if (status.adbEnabled) "ligada" else "desligada"}",
+            13f, bold = true
+        ), spaced(8, 4))
+        body.addView(button(
+            if (status.isOpen) "Renovar por ${UsbDebugging.WINDOW_MINUTES} min" else "Liberar depuração USB por ${UsbDebugging.WINDOW_MINUTES} min",
+            Ui.Kind.PRIMARY
+        ) { openUsbDebugging() })
+        if (status.isOpen) {
+            body.addView(button("Abrir opções do desenvolvedor") { openDeveloperOptions() })
+            body.addView(button("Bloquear agora", Ui.Kind.GHOST) { closeUsbDebugging() })
+            body.addView(text(
+                "Se \"Opções do desenvolvedor\" não aparecer, toque 7 vezes em \"Número da versão\" em Configurações > Sobre o telefone. " +
+                    "Ao conectar o cabo, aceite a chave RSA na tela do aparelho.",
+                12f, muted = true
+            ), spaced(6, 0))
+        }
+    }
+
+    private fun openUsbDebugging() {
+        val message = try {
+            val notes = UsbDebugging.open(this)
+            if (notes.isEmpty()) "Depuração USB liberada." else notes.joinToString("\n")
+        } catch (e: Exception) {
+            "Não foi possível liberar a depuração USB: ${e.message ?: e.javaClass.simpleName}"
+        }
+        toast(message)
+        fillUsbCard()
+    }
+
+    private fun closeUsbDebugging() {
+        try {
+            UsbDebugging.close(this)
+            toast("Depuração USB bloqueada.")
+        } catch (e: Exception) {
+            toast("Não foi possível bloquear a depuração USB: ${e.message ?: e.javaClass.simpleName}")
+        }
+        fillUsbCard()
+    }
+
+    /** Developer options, or "About phone" (to tap the build number) where this build has no such screen. */
+    private fun openDeveloperOptions() {
+        val targets = listOf(
+            android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+            android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS,
+            android.provider.Settings.ACTION_SETTINGS
+        )
+        for (action in targets) {
+            try {
+                startActivity(android.content.Intent(action))
+                return
+            } catch (_: Exception) {
+                // Try the next, more general screen.
+            }
+        }
+        toast("Não foi possível abrir as configurações do sistema.")
     }
 
     private fun parseLines(value: String): List<String> = value

@@ -21,7 +21,7 @@ O APK é gerado pela CI do GitHub (`.github/workflows/android-apk.yml`); os test
 - instalação de fontes desconhecidas e desinstalação de apps;
 - o próprio DPC e o launcher não podem ser desinstalados (`setUninstallBlocked`).
 
-A depuração USB fica restrita e só é liberada enquanto a tela de administração local está aberta.
+A depuração USB fica restrita (`DISALLOW_DEBUGGING_FEATURES`, que também esconde as Opções do desenvolvedor) e não depende da política do servidor nem do bloqueio de configurações críticas. Na tela de administração, o cartão **Depuração USB** abre uma janela de 60 minutos guardada no aparelho: ela sobrevive a sair da tela (para ir às Configurações), a sincronizações e a reinicializações. O app tenta ativar sozinho as Opções do desenvolvedor e a depuração; se o Android recusar, o cartão avisa e indica o caminho manual (tocar 7 vezes em "Número da versão"). Ao fim da janela (ou em "Bloquear agora") a restrição volta e o Android desliga a depuração.
 
 **Senha de administrador (local).** A tela de administração do aparelho só abre com a senha local:
 - mínimo de 8 caracteres, com letras e números; **símbolos são recomendados** (a senha com símbolo recebe aviso de força menor quando não tem nenhum);
@@ -138,6 +138,7 @@ app/src/main/java/br/arthur/rainha/dpc/
   AdminAccess.kt           diálogos de senha
   KioskActivity.kt         HOME gerenciado
   AdminActivity.kt         administração local
+  UsbDebugging.kt          janela temporária de depuração USB
   ProvisioningActivity.kt  QR / Setup Wizard
   LocalState.kt            estado de enrollment, revisão aplicada e resultados pendentes
 web/                       Next.js (App Router) para a Vercel
